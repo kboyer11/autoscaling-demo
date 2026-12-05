@@ -1,7 +1,7 @@
 import cache
 
-
 # ---------------------------------------------------------------- health ---
+
 
 def test_healthz(client):
     r = client.get("/healthz")
@@ -21,6 +21,7 @@ def test_every_response_has_served_by_header(client):
 
 
 # ------------------------------------------------------------------ work ---
+
 
 def test_work_uses_default_iterations(client):
     r = client.get("/api/work")
@@ -43,6 +44,7 @@ def test_work_rejects_bad_iterations(client):
 
 
 # ----------------------------------------------------------------- items ---
+
 
 def test_item_read_through_cache(client, clear_item_cache):
     first = client.get("/api/items/42")
@@ -68,6 +70,7 @@ def test_item_not_found(client):
 
 # ---------------------------------------------------------------- orders ---
 
+
 def test_create_order(client):
     r = client.post("/api/orders", json={"item_id": 7, "quantity": 3})
     assert r.status_code == 201
@@ -89,6 +92,7 @@ def test_create_order_validation(client):
 
 
 # --------------------------------------------------------------- metrics ---
+
 
 def test_metrics_exposes_counters_with_route_templates(client):
     client.get("/api/items/5")

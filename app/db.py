@@ -74,16 +74,13 @@ def migrate_and_seed(retries: int = 30, delay: float = 1.0) -> None:
 
 def get_item(item_id: int) -> dict | None:
     with pool.connection() as conn:
-        return conn.execute(
-            "SELECT id, name, price_cents FROM items WHERE id = %s", (item_id,)
-        ).fetchone()
+        return conn.execute("SELECT id, name, price_cents FROM items WHERE id = %s", (item_id,)).fetchone()
 
 
 def create_order(item_id: int, quantity: int) -> dict:
     with pool.connection() as conn:
         return conn.execute(
-            "INSERT INTO orders (item_id, quantity) VALUES (%s, %s) "
-            "RETURNING id, item_id, quantity, created_at",
+            "INSERT INTO orders (item_id, quantity) VALUES (%s, %s) RETURNING id, item_id, quantity, created_at",
             (item_id, quantity),
         ).fetchone()
 

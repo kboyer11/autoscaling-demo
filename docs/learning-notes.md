@@ -50,3 +50,37 @@ Plain-English notes on what was built in each phase, how it works, and the inter
 1. *Why are the endpoints `def` and not `async def`?* FastAPI runs `def` endpoints in a threadpool. PBKDF2 is CPU-bound and psycopg's sync API blocks, and either would freeze the event loop inside `async def`. In the threadpool, health checks stay responsive while work runs.
 2. *Why separate liveness and readiness?* Liveness answers "should I be restarted?" and must not depend on the database, or a DB outage would make Kubernetes restart every healthy API pod. Readiness answers "should I get traffic?", which does depend on the DB.
 3. *Why label metrics with the route template instead of the URL?* Every distinct label value is a new time series in Prometheus memory. `/api/items/1` … `/api/items/10000` would be 10k series per status code; the template is one.
+
+---
+
+## CI: lint, test and scan on every pull request
+
+**What was built.** A GitHub Actions workflow (`.github/workflows/ci.yml`) with three parallel jobs that run on every PR and push to `main`:
+
+| Job | Command | Fails when |
+|---|---|---|
+| Lint | `make lint` | Ruff finds a lint or formatting issue, or shellcheck, hadolint or actionlint report a problem |
+| Test | `make test` | Any of the 14 integration tests fail (real Postgres + Redis via Docker Compose) |
+| Scan | `make scan` | Trivy finds a HIGH or CRITICAL vulnerability with a fix available |
+
+`.github/dependabot.yml` opens PRs for outdated pinned versions, which CI then checks.
+
+**How it works.**
+- **Same commands locally and in CI.** Each job is one make target, so a failure in CI can be reproduced exactly with the same command on your machine.
+- **Tools run in pinned containers.** Ruff lives in the test image (pinned in `requirements-dev.txt`). shellcheck, hadolint, actionlint and Trivy run from images pinned by tag and digest in the Makefile. Nothing needs installing, and versions never drift.
+- **Least privilege.** The workflow token can only read the repo, and the only third-party Action (`actions/checkout`) is pinned to a commit SHA. A tag like `@v7` can be moved by whoever controls it; a SHA can't.
+- **Scanning without the Docker socket.** `make scan` saves the image to a tarball with `docker save` and Trivy reads the file. Giving a container the Docker socket would give it control of the host.
+
+**What the first run found.**
+- Ruff: one unsorted import and three files needing formatting. Fixed with `make format`.
+- hadolint: a `COPY` without `WORKDIR`, and `USER root` instead of a numeric UID. Both fixed.
+- Trivy: 7 HIGH CVEs (OpenSSL and zstd) in the official `python:3.12.16-slim-trixie` image. Even the newest build of that tag still had them, so the runtime stage now runs `apt-get upgrade`. The scan is clean; the image grew from 248 MB to 265 MB.
+
+**Decisions:** [ADR 0004](decisions/0004-ci-runs-make-targets.md).
+
+**Trade-offs.** `apt-get upgrade` means two builds on different days can contain different package versions. `--ignore-unfixed` lets through vulnerabilities that have no fix yet, because nothing could be done about them. The kind cluster and k6 smoke test join this workflow later.
+
+**Interview questions.**
+1. *Why do your CI jobs just call make?* So CI and local runs are identical. If CI fails, I run the same target and see the same error. It also keeps the workflow file short and avoids depending on many third-party Actions.
+2. *Why pin Actions to a commit SHA?* A tag is a movable pointer. If an Action's repository is compromised, the attacker can repoint a tag at malicious code, and every workflow using that tag runs it. A SHA always refers to the exact code I reviewed.
+3. *Your scan found CVEs in the official Python image. What did you do?* The fixes were already published in Debian, but the official image hadn't been rebuilt yet. I added `apt-get upgrade` to the runtime stage so the image gets the patched packages, re-scanned to confirm it was clean, and documented the trade-off in an ADR.
