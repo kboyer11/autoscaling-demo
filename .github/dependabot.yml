@@ -1,0 +1,34 @@
+# Dependabot opens PRs when pinned versions have updates; CI then checks each one.
+# Not covered: the lint/scan tool images pinned in the Makefile (update those by hand).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /app
+    schedule:
+      interval: weekly
+    groups:
+      python-deps:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /app
+    schedule:
+      interval: weekly
+    ignore:
+      # Stay on Python 3.12 (a stack decision); take only patch releases.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Postgres 16 is a stack decision; take only minor/patch releases.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
