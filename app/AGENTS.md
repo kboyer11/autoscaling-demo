@@ -92,7 +92,10 @@ Adding a variable: add it to `config.py`, `.env.example` (with a safe placeholde
 - Base image pinned exactly (`python:3.12.16-slim-trixie`); bump it in `docs/versions.md` too.
 - `runtime` stage: venv copied from `builder`, non-root `USER 10001`, exec-form `CMD`. No `USER root`, no build tools, no test deps.
 - `test` stage may switch to root only to install test deps, then must return to `USER 10001`.
-- Keep the image small: pod startup time is measured in Exp 3. Current size is about 248 MB; report it if a change grows it meaningfully.
+- Keep the image small: pod startup time is measured in Exp 3. Current size is about 265 MB (248 MB plus Debian security updates, see ADR 0004); report it if a change grows it meaningfully.
+- The runtime stage runs `apt-get upgrade` so `make scan` stays clean between upstream base-image rebuilds. Don't remove it without re-running `make scan`.
+- The base image is written directly in both `FROM` lines (not via `ARG`) so Dependabot can update it.
+- `make lint` runs hadolint on this file; keep it clean (numeric `USER`, `WORKDIR` before relative `COPY`).
 
 ## Checklist for adding an endpoint
 

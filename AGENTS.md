@@ -148,6 +148,11 @@ Run `make help` for the live list. Current targets:
 | `make dev-logs` | Follows API logs |
 | `make dev-down` | Stops the stack, keeps the Postgres volume |
 | `make dev-reset` | Stops the stack and **deletes the Postgres volume** (local dev data only) |
+| `make lint` | Ruff (lint + format check), shellcheck, hadolint, actionlint |
+| `make format` | Applies Ruff fixes and formatting to `app/` |
+| `make scan` | Trivy scan of the runtime image; fails on fixable HIGH/CRITICAL CVEs |
+
+CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
 Planned (from HANDOFF.md, add as phases land): `cluster-up`, `cluster-down`, `build`, `deploy`, `up`, `grafana`, `exp1` … `exp6`.
 
