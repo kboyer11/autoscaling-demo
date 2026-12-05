@@ -1,0 +1,65 @@
+# Fast local dev loop: API + Postgres + Redis, no Kubernetes.
+# Credentials come from .env (gitignored); `make dev` creates it from .env.example.
+
+x-db-env: &db-env
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  REDIS_URL: redis://redis:6379/0
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+  WORK_ITERATIONS: ${WORK_ITERATIONS:-100000}
+
+services:
+  api:
+    build:
+      context: ./app
+      target: runtime
+    image: surge-api:dev
+    ports:
+      # Bind to loopback only: the dev API is never reachable from the LAN.
+      - "127.0.0.1:8000:8000"
+    environment:
+      <<: *db-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    # Docker sends SIGTERM, then waits this long before SIGKILL.
+    stop_grace_period: 25s
+
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.1-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # Integration tests against the real Postgres and Redis above.
+  # Only started by `make test` (profiles keep it out of `docker compose up`).
+  tests:
+    profiles: ["test"]
+    build:
+      context: ./app
+      target: test
+    image: surge-api:test
+    environment:
+      <<: *db-env
+      DB_POOL_SIZE: "4"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+volumes:
+  pgdata:

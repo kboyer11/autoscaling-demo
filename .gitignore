@@ -22,5 +22,8 @@ results/**/*.raw.json
 .DS_Store
 Thumbs.db
 
+# Generated at deploy time (image-tag kustomization, temporary secret file)
+.build/
+
 # Local kubeconfigs
 kubeconfig*
