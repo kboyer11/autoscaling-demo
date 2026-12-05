@@ -56,6 +56,7 @@ register_pool_collector(db.pool)
 
 # ---------------------------------------------------------------- health ---
 
+
 @app.get("/healthz")
 def healthz():
     """Liveness: the process is up. Deliberately checks nothing else, so a
@@ -76,6 +77,7 @@ def readyz():
 
 # ------------------------------------------------------------------ work ---
 
+
 @app.get("/api/work")
 def work(iterations: int | None = Query(default=None, ge=1, le=MAX_ITERATIONS)):
     """Burn CPU with PBKDF2. Cost scales linearly with `iterations`."""
@@ -90,6 +92,7 @@ def work(iterations: int | None = Query(default=None, ge=1, le=MAX_ITERATIONS)):
 
 
 # ----------------------------------------------------------------- items ---
+
 
 @app.get("/api/items/{item_id}")
 def get_item(item_id: int, response: Response):
@@ -109,6 +112,7 @@ def get_item(item_id: int, response: Response):
 
 # ---------------------------------------------------------------- orders ---
 
+
 class OrderIn(BaseModel):
     item_id: int = Field(ge=1)
     quantity: int = Field(default=1, ge=1, le=1000)
@@ -123,6 +127,7 @@ def create_order(order: OrderIn):
 
 
 # --------------------------------------------------------------- metrics ---
+
 
 @app.get("/metrics", include_in_schema=False)
 def metrics():
