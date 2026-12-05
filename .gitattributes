@@ -1,0 +1,5 @@
+# Force LF everywhere. This repo is edited on Windows but its scripts run in
+# Linux containers and WSL, where CRLF breaks shebangs and bash.
+* text=auto eol=lf
+*.png binary
+*.gif binary
