@@ -15,7 +15,8 @@ services:
     image: surge-api:dev
     ports:
       # Bind to loopback only: the dev API is never reachable from the LAN.
-      - "127.0.0.1:8000:8000"
+      # API_PORT changes the host side only (default 8000).
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     environment:
       <<: *db-env
     depends_on:
