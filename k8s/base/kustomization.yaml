@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: surge
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - redis.yaml
+  - api.yaml
+# Phase 3 adds: api-servicemonitor.yaml
