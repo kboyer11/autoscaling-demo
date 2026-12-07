@@ -1,0 +1,6 @@
+# Experiment 1: the baseline. Exactly the base: 1 API pod, no autoscaling.
+# Every later experiment is a small diff from this.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base

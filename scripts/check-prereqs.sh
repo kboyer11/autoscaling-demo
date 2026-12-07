@@ -92,22 +92,87 @@ for tool in docker kind kubectl helm k6 make python3 git curl; do
 done
 
 echo
-# Docker being installed isn't enough: the daemon must be reachable.
+echo "${BOLD}Environment${RESET}"
+echo
+ok()   { printf "  ${GREEN}OK${RESET}       %s\n" "$*"; }
+warn() { printf "  ${YELLOW}WARN${RESET}     %s\n" "$*"; }
+fail() { printf "  ${RED}FAIL${RESET}     %s\n" "$*"; missing=$((missing + 1)); }
+more() { printf "           %s\n" "$*"; }
+
+# Docker being installed isn't enough: the daemon must be reachable, and on cgroup v2.
 if command -v docker >/dev/null 2>&1; then
   if [ "$PLATFORM" = "wsl" ] && [[ "$(command -v docker)" == /mnt/c/* ]]; then
-    echo "  ${YELLOW}WARN${RESET}     docker resolves to the Windows binary ($(command -v docker))."
-    echo "           Enable Docker Desktop > Settings > Resources > WSL integration for this distro."
+    warn "docker resolves to the Windows binary ($(command -v docker))."
+    more "Enable Docker Desktop > Settings > Resources > WSL integration for this distro."
   fi
-  if info=$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null); then
-    read -r ncpu mem <<<"$info"
+  if info=$(docker info --format '{{.NCPU}} {{.MemTotal}} {{.CgroupVersion}} {{.Architecture}}' 2>/dev/null); then
+    read -r ncpu mem cgroup arch <<<"$info"
     mem_gb=$(awk -v m="$mem" 'BEGIN { printf "%.1f", m / 1024 / 1024 / 1024 }')
-    printf "  ${GREEN}OK${RESET}       docker daemon reachable: %s CPUs, %s GiB\n" "$ncpu" "$mem_gb"
+    ok "docker daemon reachable: $ncpu CPUs, $mem_gb GiB"
     if [ "$ncpu" -lt 4 ] || awk -v m="$mem_gb" 'BEGIN { exit !(m < 7.5) }'; then
-      echo "  ${YELLOW}WARN${RESET}     Surge targets >= 4 CPUs / 8 GiB for Docker. Raise it in Docker Desktop settings (or .wslconfig)."
+      warn "Surge targets >= 4 CPUs / 8 GiB for Docker. The cluster idles at ~1.5 GiB, but"
+      more "monitoring + load tests need the full budget. Raise it in Docker Desktop settings (or .wslconfig)."
     fi
+
+    # Kubernetes 1.35+ refuses to start its kubelet on cgroup v1.
+    if [ "$cgroup" = "2" ]; then
+      ok "cgroup v2 (required by Kubernetes 1.35+)"
+    else
+      fail "Docker is running on cgroup v${cgroup}. Kubernetes 1.35+ requires cgroup v2; the cluster will not start."
+      case "$PLATFORM" in
+        wsl|gitbash)
+          more "Windows: run 'wsl --update', add to %USERPROFILE%\\.wslconfig:"
+          more "  [wsl2]"
+          more "  kernelCommandLine = cgroup_no_v1=all"
+          more "then 'wsl --shutdown' and restart Docker Desktop." ;;
+        macos) more "macOS: update Docker Desktop (current versions use cgroup v2)." ;;
+        *)     more "Linux: use a distro that boots with cgroup v2 (Ubuntu 22.04+, Debian 11+, Fedora 31+)"
+               more "or add systemd.unified_cgroup_hierarchy=1 to the kernel command line." ;;
+      esac
+    fi
+
+    case "$arch" in
+      x86_64|amd64)  ok "architecture: $arch" ;;
+      aarch64|arm64) warn "architecture: $arch. All images are multi-arch, so this should work, but it is untested." ;;
+      *)             warn "architecture: $arch is untested." ;;
+    esac
   else
-    echo "  ${RED}FAIL${RESET}     docker is installed but the daemon is not reachable. Start Docker Desktop / dockerd."
-    missing=$((missing + 1))
+    fail "docker is installed but the daemon is not reachable. Start Docker Desktop / dockerd."
+  fi
+fi
+
+# Ports. Both are configurable: make up HOST_PORT=9080 / make dev API_PORT=9000.
+HOST_PORT="${HOST_PORT:-8080}"
+API_PORT="${API_PORT:-8000}"
+port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+check_port() {
+  local port="$1" purpose="$2" var="$3" ours="$4" owner
+  if ! port_in_use "$port"; then
+    ok "port $port is free ($purpose)"
+    return
+  fi
+  owner="$(docker ps --filter "publish=$port" --format '{{.Names}}' 2>/dev/null | head -n 1)"
+  # shellcheck disable=SC2053  # $ours is a glob pattern on purpose (e.g. "*-api-*")
+  if [ -n "$owner" ] && [[ "$owner" == $ours ]]; then
+    ok "port $port is in use by this project's $owner ($purpose)"
+  else
+    warn "port $port is already in use${owner:+ by container $owner} ($purpose)."
+    more "Free it, or pick another port: $var=<port> (e.g. make ... $var=$((port + 1000)))."
+  fi
+}
+check_port "$HOST_PORT" "kind cluster via Traefik" HOST_PORT "surge-control-plane"
+check_port "$API_PORT" "docker compose dev API" API_PORT "*-api-*"
+
+# Native Linux only: multi-node kind clusters exhaust the default inotify limits
+# ("too many open files"). Docker Desktop (macOS/Windows) runs its own VM, so skip there.
+if [ "$PLATFORM" = "linux" ] && [ -r /proc/sys/fs/inotify/max_user_watches ]; then
+  watches=$(cat /proc/sys/fs/inotify/max_user_watches)
+  instances=$(cat /proc/sys/fs/inotify/max_user_instances)
+  if [ "$watches" -ge 524288 ] && [ "$instances" -ge 512 ]; then
+    ok "inotify limits: $watches watches, $instances instances"
+  else
+    warn "inotify limits are low ($watches watches, $instances instances); kind may fail with 'too many open files'."
+    more "sudo sysctl fs.inotify.max_user_watches=524288 fs.inotify.max_user_instances=512"
   fi
 fi
 

@@ -1,0 +1,43 @@
+# Traefik (chart traefik/traefik, version pinned in the Makefile and docs/versions.md).
+# Only overrides are listed here; everything else is the chart default.
+
+# kind has no cloud load balancer, so expose Traefik as a NodePort that the
+# kind config maps to 127.0.0.1:8080 on the laptop.
+service:
+  spec:
+    type: NodePort
+
+ports:
+  web:
+    nodePort: 30080
+  websecure:
+    # Plain HTTP is enough for a local lab; don't expose a TLS port we don't use.
+    expose:
+      default: false
+
+# Our Ingress resources use ingressClassName: traefik.
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+# The dashboard is never exposed through the ingress (chart default is
+# already "no IngressRoute"; disabling it entirely removes the surface).
+api:
+  dashboard: false
+ingressRoute:
+  dashboard:
+    enabled: false
+
+# Gateway API isn't used in this project; plain Ingress resources are.
+providers:
+  kubernetesGateway:
+    enabled: false
+
+# Small but explicit: the whole stack must fit in 4 CPUs / 8 GB.
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi

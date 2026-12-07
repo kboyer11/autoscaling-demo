@@ -19,10 +19,10 @@ k8s/
 ├── cluster/kind-config.yaml     # 1 control-plane + 2 workers, 127.0.0.1:8080 → NodePort 30080
 ├── base/                        # everything shared by all experiments
 │   ├── kustomization.yaml
-│   ├── namespace.yaml           # surge
-│   ├── api-deployment.yaml, api-service.yaml, api-ingress.yaml, api-servicemonitor.yaml
-│   ├── postgres-statefulset.yaml, postgres-service.yaml
-│   └── redis-deployment.yaml, redis-service.yaml
+│   ├── namespace.yaml           # surge, with Pod Security "restricted" enforced
+│   ├── api.yaml                 # Deployment + Service + Ingress (api-servicemonitor.yaml added in Phase 3)
+│   ├── postgres.yaml            # StatefulSet + Service
+│   └── redis.yaml               # Deployment + Service
 └── overlays/
     ├── exp1-baseline/           # replicas: 1, no HPA
     ├── exp2-hpa-cpu/            # + HPA: min 1, max 10, 60% CPU
@@ -32,7 +32,7 @@ k8s/
     └── exp6-pgbouncer/          # PgBouncer between api and postgres
 ```
 
-File names above are the convention; create them as phases need them. Delete a directory's `.gitkeep` once it contains real files.
+One file per component, holding all of its objects. Create overlay directories as phases need them. Delete a directory's `.gitkeep` once it contains real files.
 
 ## Kustomize rules
 

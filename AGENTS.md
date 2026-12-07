@@ -54,7 +54,8 @@ These apply to every agent, every session, and every task, including tasks that 
 - **PowerShell 5.1:** no `&&`/`||`; use `;` and `if ($?)`. Prefer the Bash tool for POSIX scripts.
 - **WSL from Windows:** `wsl -d Ubuntu --cd /mnt/c/GitHub/autoscaling-demo --exec bash <script>`. Don't put `$VARS` in a `wsl -- bash -c '…'` string from Git Bash, because they get expanded on the Windows side. Write a script file and run that instead.
 - **Docker inside WSL** only works if Docker Desktop → Settings → Resources → WSL integration is enabled for Ubuntu. Otherwise `docker` there is a stub that prints a message and exits non-zero. Don't change that setting; tell the owner.
-- Tools still missing on the owner's machine at last check: `kind`, `helm`, `k6`, `make` (WSL also lacks `kubectl`). `scripts/check-prereqs.sh` is the authoritative check. Run it rather than trusting this list.
+- On Windows, kind 0.33.0, Helm 4.3.2 and k6 2.4.0 are installed via winget; `make` is not (it belongs in WSL). A shell started before those installs may not have them on PATH. `scripts/check-prereqs.sh` is the authoritative check. Run it rather than trusting this list.
+- **cgroup v2 is required** (Kubernetes 1.35+). WSL is 3.0.5 (kernel 6.18) with `kernelCommandLine = cgroup_no_v1=all` in `%USERPROFILE%\.wslconfig`. If `kind create cluster` fails with the API server never starting, check `docker info --format '{{.CgroupVersion}}'` first.
 
 **Line endings.** The owner's git has `core.autocrlf=true`. `.gitattributes` forces LF for everything. Always write files with LF. A CRLF in a shell script breaks it in Linux (`bash\r: No such file or directory`).
 
@@ -100,7 +101,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 |---|---|---|---|
 | 0 | Prereqs script, repo scaffolding | ✅ done | `scripts/check-prereqs.sh` |
 | 1 | API + docker compose dev loop + tests | ✅ done | 14 integration tests pass; graceful shutdown verified |
-| 2 | kind cluster + Traefik + base manifests | ⬜ not started | |
+| 2 | kind cluster + Traefik + base manifests | ✅ done | Through Traefik on 127.0.0.1:8080; restricted Pod Security; 0 failed requests in a rolling restart |
 | 3 | Observability (metrics-server, kube-prometheus-stack, dashboard) | ⬜ | |
 | 4 | k6 harness + Exp 1 baseline | ⬜ | |
 | 5 | Exp 2: HPA on CPU | ⬜ | |
@@ -151,10 +152,18 @@ Run `make help` for the live list. Current targets:
 | `make lint` | Ruff (lint + format check), shellcheck, hadolint, actionlint |
 | `make format` | Applies Ruff fixes and formatting to `app/` |
 | `make scan` | Trivy scan of the runtime image; fails on fixable HIGH/CRITICAL CVEs |
+| `make cluster-up` | Creates the kind cluster `surge` and installs Traefik (idempotent) |
+| `make cluster-down` | Deletes the kind cluster `surge`, nothing else |
+| `make build` | Builds `surge-api:<sha>[-dirty-<ts>]` and loads it into kind |
+| `make deploy` | Builds, then deploys `OVERLAY` (default `exp1-baseline`) via `scripts/deploy.sh` |
+| `make up` | `cluster-up` + `deploy` from scratch |
+| `make status` | Pods, Services, Ingress and HPAs in `surge` |
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
-Planned (from HANDOFF.md, add as phases land): `cluster-up`, `cluster-down`, `build`, `deploy`, `up`, `grafana`, `exp1` … `exp6`.
+Host ports are overridable: `HOST_PORT` (cluster, default 8080) and `API_PORT` (compose, default 8000), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks both, plus cgroup v2, CPU architecture and Linux inotify limits.
+
+Planned (add as phases land): `grafana`, `exp1` … `exp6`.
 
 Local endpoints: API `http://localhost:8000` (compose) or `http://localhost:8080` (through Traefik in kind). Swagger UI at `/docs`.
 
