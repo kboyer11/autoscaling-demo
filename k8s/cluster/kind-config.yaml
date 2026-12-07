@@ -1,0 +1,21 @@
+# kind cluster for Surge: 1 control-plane + 2 workers.
+# Create with: make cluster-up   (kind create cluster --config k8s/cluster/kind-config.yaml)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: surge
+nodes:
+  - role: control-plane
+    # Node image pinned by tag AND digest, as listed in the kind v0.33.0 release notes.
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    extraPortMappings:
+      # Laptop 127.0.0.1:8080 -> Traefik's NodePort 30080. A NodePort is open on
+      # every node, so mapping it on the control-plane reaches Traefik wherever it runs.
+      # listenAddress 127.0.0.1 keeps the cluster off the LAN.
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
