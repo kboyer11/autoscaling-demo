@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: surge
+  labels:
+    app.kubernetes.io/part-of: surge
+    # Pod Security Admission: the API server rejects any pod in this namespace
+    # that isn't hardened (non-root, no privilege escalation, all capabilities
+    # dropped, RuntimeDefault seccomp). This enforces our security baseline
+    # instead of just hoping every manifest follows it.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
