@@ -39,6 +39,17 @@ Run as containers pinned by tag **and** digest in the Makefile, so `make lint` /
 
 Dependabot (`.github/dependabot.yml`) proposes updates for pip packages, the Python base image (3.12 patch releases only), compose images (Postgres stays on 16) and Actions. It doesn't read the Makefile, so the tool images above are updated by hand.
 
-## Cluster tooling
+## Cluster (checked 2026-12-05)
 
-Filled in from Phase 2: kind, node image, kubectl, Helm, Traefik chart, metrics-server, kube-prometheus-stack, KEDA, k6.
+| Component | Version | Where pinned |
+|-----------|---------|--------------|
+| kind | v0.33.0 | install docs; must match the node image below |
+| Kubernetes node image | `kindest/node:v1.37.0@sha256:a1ed56cf…` | `k8s/cluster/kind-config.yaml` (tag + digest from the kind v0.33.0 release notes) |
+| Helm | v4.3.2 | install docs |
+| kubectl | v1.37.3 (WSL); v1.36 bundled with Docker Desktop also works | install docs (±1 minor of the cluster is supported) |
+| Traefik Helm chart | 43.1.0 (Traefik v3.8.0) | `TRAEFIK_CHART_VERSION` in the Makefile |
+| k6 | v2.4.0 | install docs (used from Phase 4) |
+
+Kubernetes 1.35+ requires **cgroup v2** on the host. On Windows that means a current WSL (3.0.5, kernel 6.18) with `kernelCommandLine = cgroup_no_v1=all` in `%USERPROFILE%\.wslconfig`. `docker info --format '{{.CgroupVersion}}'` must print `2`.
+
+Added later: metrics-server, kube-prometheus-stack, KEDA.
