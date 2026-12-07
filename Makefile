@@ -6,8 +6,13 @@ SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
 COMPOSE := docker compose
-# Override to smoke-test the cluster: make smoke API=http://localhost:8080
-API     ?= http://localhost:8000
+# Host ports, overridable if something else already uses them:
+#   make dev API_PORT=9000      make up HOST_PORT=9080
+API_PORT  ?= 8000
+HOST_PORT ?= 8080
+export API_PORT HOST_PORT
+# Override to smoke-test the cluster: make smoke API=http://localhost:$(HOST_PORT)
+API       ?= http://localhost:$(API_PORT)
 
 # Lint and scan tools run as containers pinned by tag and digest (also in docs/versions.md),
 # so local runs and CI use identical versions and nothing needs installing.
@@ -15,6 +20,15 @@ SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66
 HADOLINT_IMAGE   := hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
 TRIVY_IMAGE      := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+# Pinned chart versions (also recorded in docs/versions.md)
+TRAEFIK_CHART_VERSION := 43.1.0
+
+CLUSTER_NAME := surge
+OVERLAY      ?= exp1-baseline
+# Git short SHA, plus -dirty-<time> if there are uncommitted changes. Evaluated once per make run.
+IMAGE_TAG    := $(shell bash -c 'source scripts/lib.sh && image_tag')
+IMAGE        := surge-api:$(IMAGE_TAG)
 
 .PHONY: help
 help: ## Show this help
@@ -71,7 +85,7 @@ smoke: ## Curl every endpoint of the running local API
 lint: .env ## Ruff lint + format check, shellcheck, hadolint, actionlint
 	$(COMPOSE) --profile test build tests
 	$(COMPOSE) --profile test run --rm --no-deps tests sh -c 'ruff check --no-cache . && ruff format --no-cache --check .'
-	docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) scripts/*.sh
+	docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) -x scripts/*.sh
 	docker run --rm -i $(HADOLINT_IMAGE) < app/Dockerfile
 	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -no-color
 
@@ -90,3 +104,29 @@ scan: ## Scan the runtime image for fixable HIGH/CRITICAL vulnerabilities
 	docker run --rm -v "$(CURDIR)/.build:/scan:ro" -v surge-trivy-cache:/root/.cache $(TRIVY_IMAGE) \
 	  image --input /scan/surge-api-scan.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
 	rm -f .build/surge-api-scan.tar
+
+# -------------------------------------------------------------- kubernetes ---
+
+.PHONY: cluster-up
+cluster-up: ## Create the kind cluster and install Traefik (idempotent)
+	TRAEFIK_CHART_VERSION=$(TRAEFIK_CHART_VERSION) bash scripts/cluster-up.sh
+
+.PHONY: cluster-down
+cluster-down: ## Delete the kind cluster named surge (nothing else)
+	kind delete cluster --name $(CLUSTER_NAME)
+
+.PHONY: build
+build: ## Build the API image tagged with the git SHA and load it into kind
+	docker build --target runtime -t $(IMAGE) app
+	kind load docker-image $(IMAGE) --name $(CLUSTER_NAME)
+
+.PHONY: deploy
+deploy: .env build ## Build, load and deploy OVERLAY (default exp1-baseline)
+	bash scripts/deploy.sh $(OVERLAY) $(IMAGE_TAG)
+
+.PHONY: up
+up: cluster-up deploy ## Create the cluster and deploy everything from scratch
+
+.PHONY: status
+status: ## Show pods, services, ingress and HPAs in the surge namespace
+	kubectl --context kind-$(CLUSTER_NAME) -n surge get pods,svc,ingress,hpa -o wide
