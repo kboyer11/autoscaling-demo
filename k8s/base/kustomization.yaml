@@ -10,4 +10,5 @@ resources:
   - postgres.yaml
   - redis.yaml
   - api.yaml
-# Phase 3 adds: api-servicemonitor.yaml
+  # Needs the ServiceMonitor CRD, installed by `make monitoring`.
+  - api-servicemonitor.yaml
