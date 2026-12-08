@@ -1,0 +1,22 @@
+# Tells Prometheus (kube-prometheus-stack) to scrape every API pod's /metrics.
+# Prometheus discovers it because the chart sets
+# serviceMonitorSelectorNilUsesHelmValues=false (helm-values/kube-prometheus-stack.yaml).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  endpoints:
+    - port: http          # the Service's named port
+      path: /metrics
+      # 5s instead of the 15s default: scale-up happens within tens of seconds,
+      # and a coarser interval would blur the latency spike the experiments
+      # measure. Cheap at 1-10 pods.
+      interval: 5s
+      scrapeTimeout: 4s

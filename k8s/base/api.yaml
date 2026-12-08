@@ -11,7 +11,7 @@ spec:
   selector:
     app.kubernetes.io/name: api
   ports:
-    - name: http   # the ServiceMonitor (Phase 3) scrapes this named port
+    - name: http   # api-servicemonitor.yaml scrapes this named port
       port: 80
       targetPort: http
 ---

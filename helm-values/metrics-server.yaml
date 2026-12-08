@@ -1,0 +1,18 @@
+# metrics-server (chart metrics-server/metrics-server, version pinned in the Makefile
+# and docs/versions.md). Feeds pod CPU to the HPA and `kubectl top`.
+# Only overrides are listed here; everything else is the chart default.
+
+args:
+  # kind-only exception: kind's kubelets serve self-signed certificates that
+  # metrics-server cannot verify. This is the one TLS-verification bypass allowed
+  # in this repo (see AGENTS.md). Never copy it to a real cluster.
+  - --kubelet-insecure-tls
+
+# Small but explicit: the whole stack must fit in 4 CPUs / 8 GB.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
