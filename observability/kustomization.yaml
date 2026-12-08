@@ -1,0 +1,17 @@
+# Ships grafana-dashboard.json to Grafana as a ConfigMap. Grafana's dashboard
+# sidecar loads any ConfigMap labeled grafana_dashboard: "1".
+# Applied by scripts/monitoring-up.sh: kubectl apply -k observability
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+configMapGenerator:
+  - name: surge-dashboard
+    files:
+      - grafana-dashboard.json
+    options:
+      # A fixed name, so re-applying updates the same ConfigMap instead of
+      # leaving old copies behind.
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: surge
