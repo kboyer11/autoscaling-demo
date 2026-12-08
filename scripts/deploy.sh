@@ -17,6 +17,9 @@ TAG="${2:-}"
 [ -f "$ROOT/.env" ] || die ".env not found. Run: cp .env.example .env"
 
 require_cluster
+# The base includes a ServiceMonitor, which only exists once monitoring is installed.
+k get crd servicemonitors.monitoring.coreos.com >/dev/null 2>&1 \
+  || die "monitoring is not installed (no ServiceMonitor CRD). Run: make monitoring"
 
 # Scratch dir inside the repo (gitignored). Relative paths keep this working
 # with the Windows kubectl binary under Git Bash as well as in WSL/Linux.
