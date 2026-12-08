@@ -1,0 +1,121 @@
+# kube-prometheus-stack (chart prometheus-community/kube-prometheus-stack, version
+# pinned in the Makefile and docs/versions.md): Prometheus, Grafana,
+# kube-state-metrics and node-exporter. Only overrides are listed here.
+# Budget: the whole stack must fit in 4 CPUs / 8 GB, so every component gets
+# explicit requests and limits and anything unused is turned off.
+
+# Alertmanager sends alerts to people. Nobody is on call for a lab, and it
+# costs ~50 MB, so it's off. Without it the default alerting rules are noise.
+alertmanager:
+  enabled: false
+defaultRules:
+  create: false
+
+# kind binds etcd, the scheduler, the controller manager and kube-proxy metrics
+# to 127.0.0.1 inside the node, so Prometheus can't reach them. Disabling the
+# scrapes avoids permanently "down" targets. None of them matter for autoscaling.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Discover every ServiceMonitor/PodMonitor in the cluster, not just ones
+    # carrying this Helm release's label. Our API ServiceMonitor lives in `surge`.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    # k6 (Phase 4) pushes its metrics here with Prometheus remote write.
+    enableRemoteWriteReceiver: true
+    # Experiments are short; 2 days is plenty and keeps memory and disk small.
+    # Results that matter are exported to results/ by the experiment scripts.
+    retention: 2d
+    scrapeInterval: 15s
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1536Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
+
+kube-state-metrics:
+  # Source of kube_deployment_status_replicas_available and the HPA
+  # current/desired replica metrics on the dashboard.
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+# Node CPU shows when the laptop itself is saturated (k6 and the cluster share
+# the same CPUs), which matters when reading experiment results.
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 24Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+grafana:
+  # Admin login comes from the Secret `grafana-admin`, created from .env by
+  # scripts/monitoring-up.sh. The chart's default password is never used.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  # Dashboards are provisioned from git (observability/), so nothing in
+  # Grafana's own storage needs to survive a restart.
+  persistence:
+    enabled: false
+  grafana.ini:
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+    # No login needed to view dashboards. Safe here because Grafana is only
+    # reachable through a port-forward bound to 127.0.0.1. Viewers can't edit;
+    # the admin login (below) is still there for settings.
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+  sidecar:
+    dashboards:
+      # Picks up ConfigMaps labeled grafana_dashboard: "1" (our dashboard).
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+    datasources:
+      alertmanager:
+        enabled: false
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
