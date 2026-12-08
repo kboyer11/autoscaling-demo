@@ -7,10 +7,11 @@ SHELL := /usr/bin/env bash
 
 COMPOSE := docker compose
 # Host ports, overridable if something else already uses them:
-#   make dev API_PORT=9000      make up HOST_PORT=9080
-API_PORT  ?= 8000
-HOST_PORT ?= 8080
-export API_PORT HOST_PORT
+#   make dev API_PORT=9000      make up HOST_PORT=9080      make grafana GRAFANA_PORT=3001
+API_PORT     ?= 8000
+HOST_PORT    ?= 8080
+GRAFANA_PORT ?= 3000
+export API_PORT HOST_PORT GRAFANA_PORT
 # Override to smoke-test the cluster: make smoke API=http://localhost:$(HOST_PORT)
 API       ?= http://localhost:$(API_PORT)
 
@@ -22,7 +23,9 @@ TRIVY_IMAGE      := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880
 ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 # Pinned chart versions (also recorded in docs/versions.md)
-TRAEFIK_CHART_VERSION := 43.1.0
+TRAEFIK_CHART_VERSION        := 43.1.0
+METRICS_SERVER_CHART_VERSION := 3.14.0
+KPS_CHART_VERSION            := 94.5.0
 
 CLUSTER_NAME := surge
 OVERLAY      ?= exp1-baseline
@@ -115,6 +118,15 @@ cluster-up: ## Create the kind cluster and install Traefik (idempotent)
 cluster-down: ## Delete the kind cluster named surge (nothing else)
 	kind delete cluster --name $(CLUSTER_NAME)
 
+.PHONY: monitoring
+monitoring: .env ## Install metrics-server, Prometheus, Grafana and the dashboard (idempotent)
+	METRICS_SERVER_CHART_VERSION=$(METRICS_SERVER_CHART_VERSION) KPS_CHART_VERSION=$(KPS_CHART_VERSION) \
+	  bash scripts/monitoring-up.sh
+
+.PHONY: grafana
+grafana: ## Open Grafana on localhost:GRAFANA_PORT (default 3000) until Ctrl-C
+	bash scripts/grafana.sh
+
 .PHONY: build
 build: ## Build the API image tagged with the git SHA and load it into kind
 	docker build --target runtime -t $(IMAGE) app
@@ -125,8 +137,9 @@ deploy: .env build ## Build, load and deploy OVERLAY (default exp1-baseline)
 	bash scripts/deploy.sh $(OVERLAY) $(IMAGE_TAG)
 
 .PHONY: up
-up: cluster-up deploy ## Create the cluster and deploy everything from scratch
+up: cluster-up monitoring deploy ## Create the cluster, install monitoring and deploy
 
 .PHONY: status
-status: ## Show pods, services, ingress and HPAs in the surge namespace
+status: ## Show pods, services, ingress and HPAs in the surge namespace, plus pod CPU/memory
 	kubectl --context kind-$(CLUSTER_NAME) -n surge get pods,svc,ingress,hpa -o wide
+	@kubectl --context kind-$(CLUSTER_NAME) -n surge top pods 2>/dev/null || echo "(pod CPU/memory: run make monitoring for metrics-server)"
