@@ -4,7 +4,7 @@
 
 A FastAPI service on Kubernetes, load-tested with k6 to measure how well it autoscales. Prometheus and Grafana record each run, and the results are published here.
 
-Status: the API, CI and the Kubernetes deployment are done. Monitoring and the experiments are next.
+Status: the API, CI, the Kubernetes deployment and monitoring are done. The load tests and experiments are next.
 
 ## Experiments
 
@@ -83,8 +83,11 @@ On Kubernetes:
 make up
 curl -i localhost:8080/api/items/1
 make status
+make grafana
 make cluster-down
 ```
+
+`make grafana` prints the dashboard URL. No login is needed to view it.
 
 Run `make help` for all commands.
 
@@ -97,7 +100,7 @@ Cluster won't start: Docker must use cgroup v2. Check with `docker info --format
 kernelCommandLine = cgroup_no_v1=all
 ```
 
-Port already in use: `make up HOST_PORT=9080` or `make dev API_PORT=9000`. Delete an existing cluster first with `make cluster-down`.
+Port already in use: `make up HOST_PORT=9080`, `make dev API_PORT=9000` or `make grafana GRAFANA_PORT=3001`. Delete an existing cluster first with `make cluster-down`.
 
 "Too many open files" on Linux:
 

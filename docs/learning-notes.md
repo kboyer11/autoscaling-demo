@@ -131,3 +131,52 @@ Also fixed: shellcheck flagged `kind get clusters | grep -q` under `pipefail`. `
 3. *How do you keep secrets out of your manifests?* The password lives only in a gitignored `.env`. The deploy script turns it into a Kubernetes Secret at deploy time, and the Deployment references the Secret's keys. The connection string is built from those references, so no manifest in git contains a credential.
 
 **Portability.** To spare other people the cgroup problem, `scripts/check-prereqs.sh` now also checks the cgroup version (with the fix for Windows, Linux or macOS), CPU architecture, whether ports 8080 and 8000 are free (and whether this project is the one using them), and Linux inotify limits. Both host ports can be changed (`make up HOST_PORT=9080`, `make dev API_PORT=9000`). The README has Requirements and Troubleshooting sections.
+
+---
+
+## Phase 3: Monitoring
+
+**What was built.**
+- metrics-server, which reports each pod's CPU and memory. The HPA reads it in Experiment 2, and it makes `kubectl top` work.
+- kube-prometheus-stack in the `monitoring` namespace: Prometheus (stores metrics), Grafana (dashboards), kube-state-metrics (turns Kubernetes objects such as Deployments and HPAs into metrics) and node-exporter (node CPU).
+- A ServiceMonitor for the API (`k8s/base/api-servicemonitor.yaml`).
+- The "Surge: autoscaling" dashboard (`observability/grafana-dashboard.json`), with 8 panels: API pods, requests/sec by route, latency from the API, latency from k6, error rate, CPU per pod against its request and limit, DB pool, and k6 virtual users.
+- Make targets: `monitoring` (install everything, safe to re-run) and `grafana` (port-forward and print the login). `make up` now runs cluster-up, monitoring and deploy in that order.
+
+**How it works.**
+- Prometheus pulls metrics: it calls each target's `/metrics` on a schedule ("scraping") and stores the numbers with a timestamp.
+- A ServiceMonitor is a Kubernetes object that says "scrape the pods behind this Service, on this port and path". The Prometheus Operator watches ServiceMonitors and rewrites Prometheus's config. When the HPA adds a pod, Prometheus starts scraping it without any change from us.
+- The chart normally only picks up ServiceMonitors carrying its own Helm label. `serviceMonitorSelectorNilUsesHelmValues=false` makes it pick up all of them, including ours in `surge`.
+- Remote write is the reverse direction: a client pushes metrics to Prometheus. k6 will use it in Phase 4, because a load generator that runs for a few minutes is easier to push from than to scrape.
+- Grafana runs a sidecar container that watches for ConfigMaps labeled `grafana_dashboard: "1"` and loads them as dashboards. Our dashboard JSON is in git and shipped as such a ConfigMap, so it's version-controlled and survives Grafana restarts.
+- The latency panels use `histogram_quantile` over the API's histogram. The API counts requests into latency buckets (5 ms, 10 ms, ...). Prometheus estimates p95 from how the counts fall across buckets, summed over all pods.
+
+**Security.**
+- Dashboards open without a login, read-only. That's fine only because Grafana is reachable solely through a port-forward on 127.0.0.1; on a shared server it would need a login.
+- Grafana's admin password, used only to change settings, is random, generated on first install and saved to the gitignored `.env`. It reaches Kubernetes as a Secret through temporary files, so it never appears on a command line, and scripts never print it. The chart's well-known default password is rejected (checked: HTTP 401).
+- Grafana and Prometheus have no Ingress. They're reachable only through `kubectl port-forward`, which binds to 127.0.0.1.
+- metrics-server's `--kubelet-insecure-tls` is the one TLS-verification bypass in the repo. kind's kubelets use self-signed certificates. It's commented as kind-only.
+- The `monitoring` namespace isn't under the "restricted" Pod Security level: node-exporter needs host access to read node CPU. Our own namespace, `surge`, still is.
+
+**Verified.**
+- All Prometheus scrape targets report `up`, including the API.
+- With light curl traffic, every panel query that should have data returned it: 1 available pod, about 0.9 requests/sec per route, p50 8 ms / p95 34 ms / p99 151 ms, 0% errors, 0.026 cores used against a 0.1 request and 0.25 limit, a DB pool capacity of 10. The HPA and k6 panels are empty until Experiment 2 and Phase 4.
+- Without a login, Grafana shows the dashboard but refuses admin actions. The chart's default admin password is rejected (401).
+- Re-running `make monitoring` keeps the same password and only updates what changed.
+- Idle usage across the 3 nodes: about 2.6 GB RAM (up from 1.5 GB) and about 0.4 CPU cores.
+
+**What broke and how it was fixed.**
+- `make grafana` failed with "port 3000 already in use": a container from another project on this machine was publishing 3000. `GRAFANA_PORT` makes the port configurable (`make grafana GRAFANA_PORT=3001`), and `check-prereqs.sh` now checks it with the other ports.
+- The error-rate panel showed "No data" instead of 0% when there were no errors at all: no 5xx series exists, so the division had nothing on top. `or vector(0)` fills in a zero.
+
+**Decisions:** [ADR 0008](decisions/0008-kube-prometheus-stack-for-monitoring.md).
+
+**Trade-offs.**
+- The API is scraped every 5s rather than 15s, to see short latency spikes during scale-up. That's cheap at 1 to 10 pods.
+- Retention is 2 days. Numbers worth keeping are exported to `results/` by the experiment scripts (Phase 4).
+- The API's latency only covers time inside the pod. Time spent queued in Traefik or the network only shows in k6's numbers, which is why the dashboard has both.
+
+**Interview questions.**
+1. *How does Prometheus find a pod the HPA just created?* Through the ServiceMonitor. It selects the API Service, and Prometheus scrapes every ready pod behind that Service. A new pod joins the Service's endpoints and gets scraped from then on, with no config change.
+2. *Why show latency from both the API and k6?* The API measures only the time inside the pod. k6 measures what a user sees, including queueing in Traefik and connection errors that never reach a pod. Under overload the two diverge, and that gap is part of the story.
+3. *How do you keep the Grafana password out of git?* It's generated on first install, saved only to the gitignored `.env`, and passed to Kubernetes as a Secret that the chart references with `existingSecret`. The chart's default password isn't used, and I checked that it's rejected.

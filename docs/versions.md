@@ -52,4 +52,16 @@ Dependabot (`.github/dependabot.yml`) proposes updates for pip packages, the Pyt
 
 Kubernetes 1.35+ requires **cgroup v2** on the host. On Windows that means a current WSL (3.0.5, kernel 6.18) with `kernelCommandLine = cgroup_no_v1=all` in `%USERPROFILE%\.wslconfig`. `docker info --format '{{.CgroupVersion}}'` must print `2`.
 
-Added later: metrics-server, kube-prometheus-stack, KEDA.
+## Monitoring (checked 2026-12-07)
+
+| Component | Version | Where pinned | Why |
+|-----------|---------|--------------|-----|
+| metrics-server Helm chart | 3.14.0 (metrics-server v0.9.0) | `METRICS_SERVER_CHART_VERSION` in the Makefile | Pod CPU for the HPA and `kubectl top` |
+| kube-prometheus-stack Helm chart | 94.5.0 (Prometheus Operator v0.95.2) | `KPS_CHART_VERSION` in the Makefile | Prometheus, Grafana, kube-state-metrics and node-exporter in one maintained chart |
+| bundled: grafana chart | 14.7.1 | pinned by the kube-prometheus-stack chart | Dashboards |
+| bundled: kube-state-metrics chart | 9.1.1 | pinned by the kube-prometheus-stack chart | Deployment and HPA replica counts |
+| bundled: prometheus-node-exporter chart | 6.0.0 | pinned by the kube-prometheus-stack chart | Node CPU, to spot laptop saturation |
+
+Both charts come from their official repositories (kubernetes-sigs, prometheus-community). The image versions inside them are pinned by the chart version.
+
+Added later: KEDA.
