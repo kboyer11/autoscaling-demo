@@ -4,7 +4,7 @@
 
 A FastAPI service on Kubernetes, load-tested with k6 to measure how well it autoscales. Prometheus and Grafana record each run, and the results are published here.
 
-Status: the API, CI, the Kubernetes deployment and monitoring are done. The load tests and experiments are next.
+Status: the API, CI, the Kubernetes deployment, monitoring and the load-test harness are done. Experiment 1 has run; Experiments 2 to 6 are next.
 
 ## Experiments
 
@@ -37,7 +37,7 @@ PostgreSQL
 
 - Traefik spreads requests across all ready API pods. Each response has an X-Served-By header with the pod name.
 - The HPA adds or removes API pods based on CPU (KEDA uses requests/sec in Experiment 4).
-- Prometheus scrapes the API and k6. Grafana shows pods, latency, errors and CPU over time.
+- Prometheus scrapes the API, and k6 pushes its own metrics to it. Grafana shows pods, latency, errors and CPU over time.
 
 ## Stack
 
@@ -84,10 +84,13 @@ make up
 curl -i localhost:8080/api/items/1
 make status
 make grafana
+make exp1
 make cluster-down
 ```
 
 `make grafana` prints the dashboard URL. No login is needed to view it.
+
+`make exp1` runs Experiment 1 (about 8 minutes of load) and saves the results to `results/exp1-baseline/<time>/`. Use `make exp1 PROFILE=smoke` for a 1-minute check.
 
 Run `make help` for all commands.
 

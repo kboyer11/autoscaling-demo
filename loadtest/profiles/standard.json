@@ -1,0 +1,38 @@
+{
+  "description": "8 minutes, ramping to 300 VUs. With 3-7s think time that peaks near 55-60 requests/sec: about 6x what one pod (250m CPU) can serve, and within reach of 10 pods. Used by every experiment.",
+  "stages": [
+    {
+      "duration": "1m",
+      "target": 30
+    },
+    {
+      "duration": "2m",
+      "target": 150
+    },
+    {
+      "duration": "2m",
+      "target": 300
+    },
+    {
+      "duration": "2m",
+      "target": 300
+    },
+    {
+      "duration": "1m",
+      "target": 0
+    }
+  ],
+  "gracefulRampDown": "30s",
+  "sleep": {
+    "min": 3,
+    "max": 7
+  },
+  "thresholds": {
+    "http_req_duration": [
+      "p(95)<500"
+    ],
+    "http_req_failed": [
+      "rate<0.01"
+    ]
+  }
+}

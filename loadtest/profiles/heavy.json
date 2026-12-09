@@ -1,0 +1,38 @@
+{
+  "description": "12 minutes, ramping to 600 VUs (about 2x standard). For machines with more than 4 CPUs for Docker; expect it to exceed 10 pods of capacity.",
+  "stages": [
+    {
+      "duration": "1m",
+      "target": 60
+    },
+    {
+      "duration": "3m",
+      "target": 300
+    },
+    {
+      "duration": "3m",
+      "target": 600
+    },
+    {
+      "duration": "4m",
+      "target": 600
+    },
+    {
+      "duration": "1m",
+      "target": 0
+    }
+  ],
+  "gracefulRampDown": "30s",
+  "sleep": {
+    "min": 3,
+    "max": 7
+  },
+  "thresholds": {
+    "http_req_duration": [
+      "p(95)<500"
+    ],
+    "http_req_failed": [
+      "rate<0.01"
+    ]
+  }
+}

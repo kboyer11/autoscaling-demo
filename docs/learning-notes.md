@@ -180,3 +180,49 @@ Also fixed: shellcheck flagged `kind get clusters | grep -q` under `pipefail`. `
 1. *How does Prometheus find a pod the HPA just created?* Through the ServiceMonitor. It selects the API Service, and Prometheus scrapes every ready pod behind that Service. A new pod joins the Service's endpoints and gets scraped from then on, with no config change.
 2. *Why show latency from both the API and k6?* The API measures only the time inside the pod. k6 measures what a user sees, including queueing in Traefik and connection errors that never reach a pod. Under overload the two diverge, and that gap is part of the story.
 3. *How do you keep the Grafana password out of git?* It's generated on first install, saved only to the gitignored `.env`, and passed to Kubernetes as a Secret that the chart references with `existingSecret`. The chart's default password isn't used, and I checked that it's rejected.
+
+---
+
+## Phase 4: Load test harness + Experiment 1
+
+**What was built.**
+- `loadtest/scenario.js`, the k6 load test used by every experiment. Each simulated user ("virtual user", VU) repeatedly sends one request and waits 3 to 7 seconds. The mix is about 70% `/api/work` (CPU), 20% item reads, 10% orders.
+- Three load profiles in `loadtest/profiles/`: `smoke` (5 VUs, 1 minute), `standard` (ramps to 300 VUs over 8 minutes) and `heavy` (600 VUs, 12 minutes). Each passes only if p95 latency stays under 500 ms and under 1% of requests fail.
+- `scripts/run-experiment.sh` runs an experiment end to end: deploy the overlay, port-forward Prometheus, run k6, wait for scale-down if there's an autoscaler, query Prometheus, and save everything to `results/<overlay>/<UTC time>/`.
+- `scripts/query-prometheus.py` pulls the headline numbers for the run's time window: peak and minimum pods, requests/sec, latency, 5xx rate, CPU, DB pool waits, restarts.
+- `make exp1`. The `PROFILE` variable picks the load (default `standard`).
+
+**How it works.**
+- k6 runs on the laptop and sends traffic through Traefik at `localhost:8080`. The script refuses any other host, because load-testing something you don't own is an attack.
+- While running, k6 pushes its own metrics (latency percentiles, VUs, failures) to Prometheus with remote write, tagged with a run id. That fills the dashboard's k6 panels.
+- Each run folder holds k6's `summary.json` and `summary.html`, `prom-metrics.json` from Prometheus, `run-meta.json` with the conditions (image, git commit, Docker CPUs, k6 on the same host) and `notes.md` for the write-up. Runs are never overwritten. A run that fails its thresholds is still saved, and then the script exits with an error.
+- Two views of latency: k6 measures what a user sees. The API's histogram measures only time inside the pod. They disagree under overload, and that's useful.
+
+**Sizing.** A smoke run showed one pod using 0.1 CPU for 3.4 requests/sec, so its 0.25 CPU limit tops out near 8 to 10 requests/sec. With 3 to 7 seconds of think time, 300 VUs send about 55 to 60 requests/sec: roughly 6 times one pod, and within what 10 pods can handle. See [ADR 0009](decisions/0009-load-test-design.md).
+
+**Experiment 1 result** (`results/exp1-baseline/20261209T002821Z/`, one pod, standard profile):
+- Both thresholds failed. 56.24% of 10,294 requests failed, and p95 was 14.6 s.
+- The pod saturated at about 60 to 90 VUs: peak CPU 0.238 of its 0.25 limit, 11.7 requests/sec served at most.
+- 5,671 responses were 503s from Traefik because no pod was ready, and 118 were 502s. Only 4,505 requests got a real answer.
+- The pod was restarted 5 times, and ended in CrashLoopBackOff after the load stopped.
+
+**What broke and how it was found: the liveness-probe death spiral.** The pod didn't just get slow. The overloaded pod couldn't answer its health checks in time. The readiness probe (3 s timeout) failed first, so Traefik stopped sending it traffic and returned 503s. Then the liveness probe (2 s timeout, 3 failures in a row) failed, so the kubelet decided the pod was dead and restarted it. The restarted pod came straight back into the same flood and was killed again. After each restart Kubernetes waits longer before the next one (that's CrashLoopBackOff), so the pod spent more and more time down. The pod was busy, not broken, and restarting it threw away work and left no pod at all.
+
+The likely cause is a hypothesis, not yet tested: `/healthz` and `/readyz` are plain `def` endpoints, so they queue for the same thread pool as the CPU-heavy work requests. With 36 requests ahead of them, they can't answer within the timeout. [ADR 0010](decisions/0010-health-checks-under-overload.md) (proposed) lists the fixes. After the chosen fix, Experiment 1 is rerun, and this first run is kept as the "before".
+
+Also found:
+- k6 2.4 warns that its Prometheus output is deprecated and will be removed in k6 v3. It still works in the pinned version. The move to OpenTelemetry is planned in ADR 0009.
+- k6's median latency (8.4 ms) looked healthy during a meltdown, because most failures were instant 503s. Percentiles over all requests mix successes and failures, so the error rate always has to be read next to latency.
+- Prometheus's request count runs about 10% high on short runs: `increase()` extrapolates to the window edges. k6's count is the exact one.
+
+**Decisions:** [ADR 0009](decisions/0009-load-test-design.md) (load test design), [ADR 0010](decisions/0010-health-checks-under-overload.md) (health checks under overload, proposed).
+
+**Trade-offs.**
+- k6 shares the laptop's CPU with the cluster. Every run records that.
+- This machine gives Docker 22 CPUs, more than the 4 CPU budget. The API pod is capped at 0.25 CPU, so its capacity doesn't change, but the rest of the stack had more room than a 4 CPU machine would give it.
+- Simulated users wait for each response before sending the next request. When the API slows down, the request rate drops with it, so overload shows up more in latency and errors than in requests/sec.
+
+**Interview questions.**
+1. *What happened when one pod got 6 times more traffic than it could handle?* Latency rose to about 15 seconds at p95, then the health checks timed out. Readiness took the pod out of the load balancer, so most requests got 503s, and liveness made Kubernetes restart it 5 times. 56% of requests failed. Restarting a busy pod made things worse, not better.
+2. *What's the difference between a liveness and a readiness probe, and how should they behave under load?* Readiness decides whether a pod gets traffic. Failing it under overload is reasonable when other pods can take over. Liveness decides whether to restart the container, so it should only fail when the process is truly stuck. A liveness check that queues behind real work turns "slow" into "restarting".
+3. *Why is k6's p50 of 8 ms misleading here?* Over half the requests failed instantly with a 503, and those fast failures pull the median down. Latency has to be read with the error rate, or split into successful and failed requests.

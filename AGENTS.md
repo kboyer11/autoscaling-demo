@@ -103,7 +103,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 | 1 | API + docker compose dev loop + tests | ✅ done | 14 integration tests pass; graceful shutdown verified |
 | 2 | kind cluster + Traefik + base manifests | ✅ done | Through Traefik on 127.0.0.1:8080; restricted Pod Security; 0 failed requests in a rolling restart |
 | 3 | Observability (metrics-server, kube-prometheus-stack, dashboard) | ✅ done | API scraped every 5s; 8-panel dashboard from git; Grafana password generated into `.env`; idle ~2.6 GB |
-| 4 | k6 harness + Exp 1 baseline | ⬜ | |
+| 4 | k6 harness + Exp 1 baseline | ✅ done | Exp 1: 56% failed, p95 14.6 s; liveness probe restarted the pod 5x under overload (ADR 0010, proposed fix) |
 | 5 | Exp 2: HPA on CPU | ⬜ | |
 | 6 | Exp 3: tuned HPA + faster startup | ⬜ | |
 | 7 | Exp 4: KEDA on RPS | ⬜ | |
@@ -159,13 +159,14 @@ Run `make help` for the live list. Current targets:
 | `make monitoring` | Installs metrics-server, kube-prometheus-stack and the dashboard (idempotent). Generates the Grafana password into `.env` on first run |
 | `make grafana` | Port-forwards Grafana to `127.0.0.1:GRAFANA_PORT` (default 3000) and prints the URL and user |
 | `make up` | `cluster-up` + `monitoring` + `deploy` from scratch |
+| `make exp1` | Experiment 1: builds, deploys `exp1-baseline`, runs k6 with `PROFILE` (default `standard`, ~8 min), saves `results/exp1-baseline/<UTC time>/` |
 | `make status` | Pods, Services, Ingress and HPAs in `surge`, plus `kubectl top pods` |
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
-Host ports are overridable: `HOST_PORT` (cluster, default 8080), `API_PORT` (compose, default 8000) and `GRAFANA_PORT` (default 3000), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks all three, plus cgroup v2, CPU architecture and Linux inotify limits.
+Host ports are overridable: `HOST_PORT` (cluster, default 8080), `API_PORT` (compose, default 8000) and `GRAFANA_PORT` (default 3000) and `PROM_PORT` (Prometheus port-forward during experiments, default 9090), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks all four, plus cgroup v2, CPU architecture and Linux inotify limits.
 
-Planned (add as phases land): `exp1` … `exp6`.
+Planned (add as phases land): `exp2` … `exp6`.
 
 Local endpoints: API `http://localhost:8000` (compose) or `http://localhost:8080` (through Traefik in kind). Swagger UI at `/docs`.
 

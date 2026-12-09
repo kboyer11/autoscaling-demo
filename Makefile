@@ -11,7 +11,8 @@ COMPOSE := docker compose
 API_PORT     ?= 8000
 HOST_PORT    ?= 8080
 GRAFANA_PORT ?= 3000
-export API_PORT HOST_PORT GRAFANA_PORT
+PROM_PORT    ?= 9090
+export API_PORT HOST_PORT GRAFANA_PORT PROM_PORT
 # Override to smoke-test the cluster: make smoke API=http://localhost:$(HOST_PORT)
 API       ?= http://localhost:$(API_PORT)
 
@@ -29,6 +30,8 @@ KPS_CHART_VERSION            := 94.5.0
 
 CLUSTER_NAME := surge
 OVERLAY      ?= exp1-baseline
+# Load profile for experiments (loadtest/profiles/): make exp1 PROFILE=smoke
+PROFILE      ?= standard
 # Git short SHA, plus -dirty-<time> if there are uncommitted changes. Evaluated once per make run.
 IMAGE_TAG    := $(shell bash -c 'source scripts/lib.sh && image_tag')
 IMAGE        := surge-api:$(IMAGE_TAG)
@@ -138,6 +141,10 @@ deploy: .env build ## Build, load and deploy OVERLAY (default exp1-baseline)
 
 .PHONY: up
 up: cluster-up monitoring deploy ## Create the cluster, install monitoring and deploy
+
+.PHONY: exp1
+exp1: .env build ## Experiment 1: one fixed pod under the PROFILE load (default standard, ~8 min)
+	bash scripts/run-experiment.sh exp1-baseline $(PROFILE) $(IMAGE_TAG)
 
 .PHONY: status
 status: ## Show pods, services, ingress and HPAs in the surge namespace, plus pod CPU/memory
