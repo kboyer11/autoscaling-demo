@@ -1,5 +1,3 @@
-# Surge: Kubernetes Autoscaling Lab
-
 [![CI](https://github.com/kboyer11/autoscaling-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/kboyer11/autoscaling-demo/actions/workflows/ci.yml)
 
 A FastAPI service on Kubernetes, load-tested with k6 to measure how well it autoscales. Prometheus and Grafana record each run, and the results are published here.
