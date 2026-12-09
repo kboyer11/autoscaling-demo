@@ -1,4 +1,7 @@
+import inspect
+
 import cache
+import main
 
 # ---------------------------------------------------------------- health ---
 
@@ -7,6 +10,12 @@ def test_healthz(client):
     r = client.get("/healthz")
     assert r.status_code == 200
     assert r.json() == {"status": "ok"}
+
+
+def test_healthz_runs_on_event_loop_not_thread_pool():
+    # A sync /healthz queues behind /api/work for a thread and times out under
+    # load, so the kubelet restarts busy pods (ADR 0010). Keep it async.
+    assert inspect.iscoroutinefunction(main.healthz)
 
 
 def test_readyz_reports_both_dependencies(client):
