@@ -2,7 +2,7 @@
 
 A FastAPI service on Kubernetes, load-tested with k6 to measure how well it autoscales. Prometheus and Grafana record each run, and the results are published here.
 
-Status: the API, CI, the Kubernetes deployment, monitoring and the load-test harness are done. Experiment 1 has run; Experiments 2 to 6 are next.
+Status: the API, CI, the Kubernetes deployment, monitoring and the load-test harness are done. Experiments 1 and 2 have run; 3 to 6 are next.
 
 ## Experiments
 
@@ -83,12 +83,13 @@ curl -i localhost:8080/api/items/1
 make status
 make grafana
 make exp1
+make exp2
 make cluster-down
 ```
 
 `make grafana` prints the dashboard URL. No login is needed to view it.
 
-`make exp1` runs Experiment 1 (about 8 minutes of load) and saves the results to `results/exp1-baseline/<time>/`. Use `make exp1 PROFILE=smoke` for a 1-minute check.
+`make exp1` runs Experiment 1 (about 8 minutes of load) and saves the results to `results/exp1-baseline/<time>/`. Use `make exp1 PROFILE=smoke` for a 1-minute check. `make exp2` adds the autoscaler and takes about 15 minutes, including the wait for pods to scale back down.
 
 Run `make help` for all commands.
 

@@ -117,8 +117,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Latency, measured by k6",
-      "description": "What the load generator saw end to end, including Traefik and queueing. Empty until a k6 run pushes metrics (Phase 4). Shows the worst series when k6 reports several.",
+      "title": "Latency, measured by k6 (whole test so far)",
+      "description": "What the load generator saw end to end, including Traefik and queueing. k6 computes these percentiles over the whole test so far, not per moment, so they smooth spikes away: use the API latency panel to see spikes. Shows the worst series when k6 reports several.",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
       "fieldConfig": {

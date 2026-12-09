@@ -40,6 +40,8 @@ One file per component, holding all of its objects. Create overlay directories a
 - Apply with `kubectl apply -k k8s/overlays/<exp>`. Never apply `base/` directly for an experiment.
 - **One variable per experiment.** Each overlay should differ from its predecessor only in what the experiment tests. If an overlay needs an unrelated tweak, it belongs in `base/` (and then every experiment gets it).
 - Overlays patch with strategic-merge or JSON6902 patches; don't copy whole base files into overlays.
+- Every overlay sets `namespace: surge`. The base's namespace only applies to base files, so a resource added in an overlay (like `hpa.yaml`) otherwise lands in `default`.
+- An overlay with an HPA removes `/spec/replicas` from the API Deployment, so a re-apply doesn't reset the HPA's pod count. `deploy.sh` deletes `hpa/api` when the overlay has no HPA, because `kubectl apply` never deletes.
 - `exp4-keda-rps` must **remove** any HPA (a `$patch: delete` or by not inheriting it). KEDA creates and owns its own HPA; two HPAs on one Deployment fight.
 - Images: `newTag` set to the built tag (git short SHA, or `<sha>-dirty-<unix-ts>` for an uncommitted tree) via `kustomize edit set image` in the `deploy` target, or `images:` in the kustomization. Never `:latest`. `imagePullPolicy: IfNotPresent`.
 - Labels: `app.kubernetes.io/name`, `app.kubernetes.io/component` (`api`, `postgres`, `redis`, `pgbouncer`), `app.kubernetes.io/part-of: surge`. Selectors stay stable across overlays.
