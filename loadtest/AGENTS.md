@@ -31,7 +31,7 @@ Profiles are plain data (stages, thresholds, maybe `sleep` range), loaded by `sc
 
 ## Outputs
 
-- Prometheus remote write: `-o experimental-prometheus-rw` with `K6_PROMETHEUS_RW_SERVER_URL=http://127.0.0.1:<port>/api/v1/write` (port-forward to Prometheus) and `K6_PROMETHEUS_RW_TREND_STATS="p(50),p(95),p(99),avg,max"`. Check the current k6 docs for the output's name/status before relying on it; k6 may have promoted or renamed it.
+- Prometheus remote write: `-o experimental-prometheus-rw` with `K6_PROMETHEUS_RW_SERVER_URL=http://127.0.0.1:<port>/api/v1/write` (port-forward to Prometheus) and `K6_PROMETHEUS_RW_TREND_STATS="p(50),p(95),p(99),avg,max"`. k6 2.4 (pinned) still has this output but marks it deprecated, planned for removal in k6 v3 in favor of OpenTelemetry. Before bumping k6 to v3, plan the move (ADR 0009). `run-experiment.sh` passes `--no-usage-report` so k6 sends no usage statistics.
 - `handleSummary()` writes `summary.json` and `summary.html` into the results directory passed by `run-experiment.sh` (env var), plus a short stdout summary.
 - No external report services. Don't import remote modules from URLs at runtime unless the URL is version-pinned (e.g. `https://jslib.k6.io/<lib>/<exact-version>/index.js`); prefer vendoring or plain JS.
 

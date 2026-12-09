@@ -48,7 +48,7 @@ Dependabot (`.github/dependabot.yml`) proposes updates for pip packages, the Pyt
 | Helm | v4.3.2 | install docs |
 | kubectl | v1.37.3 (WSL); v1.36 bundled with Docker Desktop also works | install docs (±1 minor of the cluster is supported) |
 | Traefik Helm chart | 43.1.0 (Traefik v3.8.0) | `TRAEFIK_CHART_VERSION` in the Makefile |
-| k6 | v2.4.0 | install docs (used from Phase 4) |
+| k6 | v2.4.0 | install docs; `experimental-prometheus-rw` output is deprecated in 2.x and removed in v3 (ADR 0009) |
 
 Kubernetes 1.35+ requires **cgroup v2** on the host. On Windows that means a current WSL (3.0.5, kernel 6.18) with `kernelCommandLine = cgroup_no_v1=all` in `%USERPROFILE%\.wslconfig`. `docker info --format '{{.CgroupVersion}}'` must print `2`.
 
