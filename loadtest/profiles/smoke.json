@@ -1,5 +1,5 @@
 {
-  "description": "About 1 minute, at most 5 VUs (about 4 requests/sec, roughly half of one pod's capacity). Checks the whole path works and gates CI later, so it must pass on one pod.",
+  "description": "About 1 minute, at most 5 VUs (about 4 requests/sec, roughly a quarter of one pod's capacity). Checks the whole path works and gates CI later, so it must pass on one pod.",
   "stages": [
     {
       "duration": "15s",

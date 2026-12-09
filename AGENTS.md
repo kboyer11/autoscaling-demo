@@ -103,7 +103,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 | 1 | API + docker compose dev loop + tests | ✅ done | 14 integration tests pass; graceful shutdown verified |
 | 2 | kind cluster + Traefik + base manifests | ✅ done | Through Traefik on 127.0.0.1:8080; restricted Pod Security; 0 failed requests in a rolling restart |
 | 3 | Observability (metrics-server, kube-prometheus-stack, dashboard) | ✅ done | API scraped every 5s; 8-panel dashboard from git; Grafana password generated into `.env`; idle ~2.6 GB |
-| 4 | k6 harness + Exp 1 baseline | ✅ done | Exp 1: 56% failed, p95 14.6 s; liveness probe restarted the pod 5x under overload (ADR 0010, proposed fix) |
+| 4 | k6 harness + Exp 1 baseline | ✅ done | Liveness restarted the overloaded pod 5x; fixed with async `/healthz` (ADR 0010). Baseline run 20261209T005755Z: 30.6% failed, p95 12.6 s, 0 restarts |
 | 5 | Exp 2: HPA on CPU | ⬜ | |
 | 6 | Exp 3: tuned HPA + faster startup | ⬜ | |
 | 7 | Exp 4: KEDA on RPS | ⬜ | |
