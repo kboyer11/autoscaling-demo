@@ -54,6 +54,16 @@ EOF
 log "Applying overlay $OVERLAY with image surge-api:$TAG"
 k apply -k "$BUILD_DIR"
 
+# `kubectl apply` never deletes. If a previous experiment left an HPA behind and
+# this overlay has none (e.g. exp1 after exp2), remove it so the run isn't
+# silently autoscaled.
+if ! grep -q '^kind: HorizontalPodAutoscaler$' <<<"$(k kustomize "$BUILD_DIR")"; then
+  if k -n "$NAMESPACE" get hpa api >/dev/null 2>&1; then
+    log "Removing HPA api left over from another experiment"
+    k -n "$NAMESPACE" delete hpa api
+  fi
+fi
+
 log "Waiting for rollouts"
 k -n "$NAMESPACE" rollout status statefulset/postgres --timeout=180s
 k -n "$NAMESPACE" rollout status deployment/redis --timeout=120s
