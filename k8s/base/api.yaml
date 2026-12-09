@@ -90,11 +90,15 @@ spec:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 2
             failureThreshold: 30
+          # Liveness should only fail when the process is stuck, never just busy.
+          # Under overload in Experiment 1, 2s x 3 failures restarted a busy pod
+          # 5 times (ADR 0010). 5s x 6 tolerates a saturated pod; a truly hung
+          # one is still restarted within about a minute.
           livenessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 10
-            timeoutSeconds: 2
-            failureThreshold: 3
+            timeoutSeconds: 5
+            failureThreshold: 6
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5

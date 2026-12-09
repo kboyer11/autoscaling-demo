@@ -20,7 +20,7 @@ Modules import each other by top-level name (`import db`), because the working d
 
 | Endpoint | Behavior | Don't break |
 |---|---|---|
-| `GET /healthz` | Always `200 {"status":"ok"}` if the process is up | Must **not** check DB/Redis. A DB outage must never trigger liveness restarts. |
+| `GET /healthz` | Always `200 {"status":"ok"}` if the process is up | Must **not** check DB/Redis. A DB outage must never trigger liveness restarts. Must stay `async def` and non-blocking, so it never waits behind `/api/work` for a thread (ADR 0010; a test enforces it). |
 | `GET /readyz` | `200` only if DB (`SELECT 1` via the pool, 2s timeout) and Redis (`PING`) both answer; else `503` with per-check booleans | Never raises; always returns JSON |
 | `GET /api/work?iterations=N` | PBKDF2-SHA256, default `WORK_ITERATIONS`, bounded `1 ≤ N ≤ 5,000,000` | Stays CPU-bound and synchronous; it's the HPA's signal |
 | `GET /api/items/{id}` | Redis → miss → Postgres → set Redis (TTL `CACHE_TTL_SECONDS`); `X-Cache: HIT/MISS`; 404 if absent | Redis errors degrade to a DB read, never a 5xx |

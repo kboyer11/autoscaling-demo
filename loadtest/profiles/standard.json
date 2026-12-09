@@ -1,5 +1,5 @@
 {
-  "description": "8 minutes, ramping to 300 VUs. With 3-7s think time that peaks near 55-60 requests/sec: about 6x what one pod (250m CPU) can serve, and within reach of 10 pods. Used by every experiment.",
+  "description": "8 minutes, ramping to 300 VUs. With 3-7s think time that peaks near 55-60 requests/sec: about 3.5x what one pod (250m CPU) can serve at saturation (about 16/sec, measured), and well within 10 pods. Used by every experiment.",
   "stages": [
     {
       "duration": "1m",

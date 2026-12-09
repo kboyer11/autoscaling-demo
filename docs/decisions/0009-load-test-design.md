@@ -5,6 +5,8 @@
 ## Context
 Every experiment runs the same load test, so its shape decides what the results mean. One API pod is capped at 0.25 CPU. In the smoke run it used 0.1 cores to serve 3.4 requests/sec, so it tops out around 8 requests/sec. The autoscaler can add up to 10 pods, about 80 requests/sec.
 
+Correction, measured later: at saturation one pod served about 16 requests/sec of this mix (`results/exp1-baseline/20261209T005755Z/`). The low-load smoke run overstated the cost per request. So the standard profile's peak is about 3.5x one pod, and 10 pods have room to spare. The decision below stands.
+
 ## Decision
 - k6 `ramping-vus`: simulated users who each send a request, wait, and repeat. The mix is about 70% `/api/work` (CPU), 20% item reads (cache), 10% orders (DB writes).
 - Think time is random between 3 and 7 seconds in `standard` and `heavy`, so 300 users send about 55 to 60 requests/sec at peak: about 7 times one pod, and within what 10 pods can serve.

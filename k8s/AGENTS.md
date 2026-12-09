@@ -52,7 +52,7 @@ One file per component, holding all of its objects. Create overlay directories a
 | `resources.limits.cpu` | `250m` | Caps each pod; makes saturation visible |
 | memory request / limit | `128Mi` / `256Mi` | |
 | replicas (base) | `1` | Overlays/HPA decide more |
-| liveness | `GET /healthz` | Never points at `/readyz` |
+| liveness | `GET /healthz`, timeout 5s, failureThreshold 6 | Never points at `/readyz`. Must tolerate a busy pod; `/healthz` stays `async def` (ADR 0010) |
 | readiness | `GET /readyz` | Tighten timings in Exp 3, not before |
 | `lifecycle.preStop` | `sleep 5` | Gives Traefik/endpoints time to stop routing before SIGTERM |
 | `terminationGracePeriodSeconds` | `30` (default) | Must exceed `preStop` (5) + uvicorn graceful timeout (20) |

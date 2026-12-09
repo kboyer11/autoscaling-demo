@@ -198,7 +198,7 @@ Also fixed: shellcheck flagged `kind get clusters | grep -q` under `pipefail`. `
 - Each run folder holds k6's `summary.json` and `summary.html`, `prom-metrics.json` from Prometheus, `run-meta.json` with the conditions (image, git commit, Docker CPUs, k6 on the same host) and `notes.md` for the write-up. Runs are never overwritten. A run that fails its thresholds is still saved, and then the script exits with an error.
 - Two views of latency: k6 measures what a user sees. The API's histogram measures only time inside the pod. They disagree under overload, and that's useful.
 
-**Sizing.** A smoke run showed one pod using 0.1 CPU for 3.4 requests/sec, so its 0.25 CPU limit tops out near 8 to 10 requests/sec. With 3 to 7 seconds of think time, 300 VUs send about 55 to 60 requests/sec: roughly 6 times one pod, and within what 10 pods can handle. See [ADR 0009](decisions/0009-load-test-design.md).
+**Sizing.** With 3 to 7 seconds of think time, 300 VUs send about 55 to 60 requests/sec. A saturated pod at its 0.25 CPU limit serves about 16 requests/sec of this mix (measured in the rerun below), so the peak is about 3.5 times one pod, well within 10 pods. The first estimate, 8 to 10 requests/sec from a low-load smoke run, was too low and is corrected in ADR 0009. See [ADR 0009](decisions/0009-load-test-design.md).
 
 **Experiment 1 result** (`results/exp1-baseline/20261209T002821Z/`, one pod, standard profile):
 - Both thresholds failed. 56.24% of 10,294 requests failed, and p95 was 14.6 s.
@@ -223,6 +223,32 @@ Also found:
 - Simulated users wait for each response before sending the next request. When the API slows down, the request rate drops with it, so overload shows up more in latency and errors than in requests/sec.
 
 **Interview questions.**
-1. *What happened when one pod got 6 times more traffic than it could handle?* Latency rose to about 15 seconds at p95, then the health checks timed out. Readiness took the pod out of the load balancer, so most requests got 503s, and liveness made Kubernetes restart it 5 times. 56% of requests failed. Restarting a busy pod made things worse, not better.
+1. *What happened when one pod got 3.5 times more traffic than it could handle?* Latency rose to about 15 seconds at p95, then the health checks timed out. Readiness took the pod out of the load balancer, so most requests got 503s, and liveness made Kubernetes restart it 5 times. 56% of requests failed. Restarting a busy pod made things worse, not better.
 2. *What's the difference between a liveness and a readiness probe, and how should they behave under load?* Readiness decides whether a pod gets traffic. Failing it under overload is reasonable when other pods can take over. Liveness decides whether to restart the container, so it should only fail when the process is truly stuck. A liveness check that queues behind real work turns "slow" into "restarting".
 3. *Why is k6's p50 of 8 ms misleading here?* Over half the requests failed instantly with a 503, and those fast failures pull the median down. Latency has to be read with the error rate, or split into successful and failed requests.
+
+---
+
+## Phase 4 follow-up: health checks under overload
+
+**What changed.** Two changes, from [ADR 0010](decisions/0010-health-checks-under-overload.md):
+- `/healthz` is now `async def`, so it runs on the event loop instead of waiting for a thread.
+- The liveness probe tolerates a busy pod: 5 s timeout instead of 2 s, and 6 failures in a row instead of 3.
+
+A test checks that `/healthz` stays async.
+
+**Why it works.** FastAPI runs plain `def` endpoints on a thread pool, so they don't block the event loop. The CPU-heavy `/api/work` requests were filling that pool, and `/healthz` had to wait in line behind them. As an `async def` it runs on the event loop directly, which stays responsive while the work runs in threads. That only holds while the endpoint does no blocking work, and `/healthz` does none.
+
+**Result.** Experiment 1 rerun with only this change (`results/exp1-baseline/20261209T005755Z/`):
+- Restarts went from 5 to 0. Liveness never failed.
+- Failed requests went from 56.24% to 30.56%, and requests answered from 4,505 to 6,607.
+- Peak requests/sec served went from 11.7 to 18.7. The first run's number was low because the pod kept restarting.
+- After the run the pod was Ready, not in CrashLoopBackOff.
+- Readiness still timed out 25 times. `/readyz` checks Postgres and Redis, so it stays a sync endpoint, and it waits for a thread like any request. With one pod that still means no pod at all, which caused the remaining 2,891 503s. With several pods, dropping the overloaded one is the right behavior. Experiment 2 will show it.
+
+This rerun is the Experiment 1 baseline from now on. The first run is kept as the "before".
+
+**Also corrected.** One pod serves about 16 requests/sec at saturation, not the 8 to 10 estimated earlier. The first run never got to show it.
+
+**Interview question.**
+- *Your liveness probe was killing healthy pods. How did you find and fix it?* The kubelet events said "failed liveness probe, will be restarted" during load, while the container logs showed a clean shutdown, not a crash. The health endpoint was a sync handler, so it queued behind CPU-heavy requests for a thread. I made it async, gave liveness more slack, and reran the same load test: restarts went from 5 to 0, and failed requests from 56% to 31%.

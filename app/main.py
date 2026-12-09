@@ -58,9 +58,14 @@ register_pool_collector(db.pool)
 
 
 @app.get("/healthz")
-def healthz():
+async def healthz():
     """Liveness: the process is up. Deliberately checks nothing else, so a
-    database outage never makes Kubernetes restart healthy API pods."""
+    database outage never makes Kubernetes restart healthy API pods.
+
+    `async def` on purpose: it runs on the event loop instead of waiting for a
+    thread-pool slot behind CPU-heavy /api/work requests. As a sync `def` it
+    timed out under overload and the kubelet restarted a busy pod (ADR 0010).
+    It must never block or do I/O."""
     return {"status": "ok"}
 
 
