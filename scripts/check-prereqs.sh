@@ -142,10 +142,11 @@ if command -v docker >/dev/null 2>&1; then
 fi
 
 # Ports. All are configurable: make up HOST_PORT=9080 / make dev API_PORT=9000 /
-# make grafana GRAFANA_PORT=3001.
+# make grafana GRAFANA_PORT=3001 / make exp1 PROM_PORT=9091.
 HOST_PORT="${HOST_PORT:-8080}"
 API_PORT="${API_PORT:-8000}"
 GRAFANA_PORT="${GRAFANA_PORT:-3000}"
+PROM_PORT="${PROM_PORT:-9090}"
 # Try to connect, but give up after ~2s: on some Windows setups a connection to
 # an unused port hangs instead of being refused. No answer counts as free.
 # (A background job instead of `timeout`, which macOS doesn't ship.)
@@ -183,6 +184,7 @@ check_port "$HOST_PORT" "kind cluster via Traefik" HOST_PORT "surge-control-plan
 check_port "$API_PORT" "docker compose dev API" API_PORT "*-api-*"
 # Grafana is a kubectl port-forward, not a container, so no owner pattern matches.
 check_port "$GRAFANA_PORT" "Grafana via make grafana" GRAFANA_PORT "-"
+check_port "$PROM_PORT" "Prometheus during experiments" PROM_PORT "-"
 
 # Native Linux only: multi-node kind clusters exhaust the default inotify limits
 # ("too many open files"). Docker Desktop (macOS/Windows) runs its own VM, so skip there.
