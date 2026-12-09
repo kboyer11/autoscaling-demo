@@ -1,0 +1,30 @@
+{
+  "description": "About 1 minute, at most 5 VUs (about 4 requests/sec, roughly half of one pod's capacity). Checks the whole path works and gates CI later, so it must pass on one pod.",
+  "stages": [
+    {
+      "duration": "15s",
+      "target": 5
+    },
+    {
+      "duration": "30s",
+      "target": 5
+    },
+    {
+      "duration": "15s",
+      "target": 0
+    }
+  ],
+  "gracefulRampDown": "10s",
+  "sleep": {
+    "min": 0.5,
+    "max": 1.5
+  },
+  "thresholds": {
+    "http_req_duration": [
+      "p(95)<500"
+    ],
+    "http_req_failed": [
+      "rate<0.01"
+    ]
+  }
+}
