@@ -146,6 +146,10 @@ up: cluster-up monitoring deploy ## Create the cluster, install monitoring and d
 exp1: .env build ## Experiment 1: one fixed pod under the PROFILE load (default standard, ~8 min)
 	bash scripts/run-experiment.sh exp1-baseline $(PROFILE) $(IMAGE_TAG)
 
+.PHONY: exp2
+exp2: .env build ## Experiment 2: HPA on CPU, 1-10 pods (~15 min incl. scale-down wait)
+	bash scripts/run-experiment.sh exp2-hpa-cpu $(PROFILE) $(IMAGE_TAG)
+
 .PHONY: status
 status: ## Show pods, services, ingress and HPAs in the surge namespace, plus pod CPU/memory
 	kubectl --context kind-$(CLUSTER_NAME) -n surge get pods,svc,ingress,hpa -o wide

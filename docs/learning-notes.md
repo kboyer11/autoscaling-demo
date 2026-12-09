@@ -252,3 +252,50 @@ This rerun is the Experiment 1 baseline from now on. The first run is kept as th
 
 **Interview question.**
 - *Your liveness probe was killing healthy pods. How did you find and fix it?* The kubelet events said "failed liveness probe, will be restarted" during load, while the container logs showed a clean shutdown, not a crash. The health endpoint was a sync handler, so it queued behind CPU-heavy requests for a thread. I made it async, gave liveness more slack, and reran the same load test: restarts went from 5 to 0, and failed requests from 56% to 31%.
+
+---
+
+## Phase 5: Experiment 2, HPA on CPU
+
+**What was built.**
+- `k8s/overlays/exp2-hpa-cpu/`: the baseline plus a HorizontalPodAutoscaler (HPA) that keeps the API between 1 and 10 pods, aiming for 60% average CPU. Scaling behavior is left at Kubernetes' defaults, on purpose.
+- `make exp2`, the same load as Experiment 1.
+- `deploy.sh` now deletes a leftover HPA when the chosen overlay has none, and `query-prometheus.py` records the most pods the HPA asked for.
+
+**How it works.**
+- An HPA is a controller that adjusts a Deployment's replica count. Every 15 s it reads each pod's CPU from metrics-server and computes `desired = current pods × current CPU% / target CPU%`.
+- CPU% is measured against the pod's CPU request (100m). So 60% means 60m, and a pod can still burst to its 250m limit while new pods start. That headroom is why the requests were set small.
+- Default behavior: scale up immediately, by up to double or 4 pods every 15 s, whichever is more. Scale down only after usage has been lower for 5 minutes (the "stabilization window"), so a brief lull doesn't remove pods that are about to be needed again.
+- The overlay removes `replicas` from the Deployment. Otherwise every `kubectl apply` would reset a scaled-up Deployment to 1.
+
+**Result** (`results/exp2-hpa-cpu/20261209T012342Z/`, against the Experiment 1 baseline):
+
+| | Exp 1 (1 pod) | Exp 2 (HPA) |
+|---|---|---|
+| Failed requests | 30.56% | 0.00% |
+| k6 p95 / p99 | 12.6 s / 15.0 s | 0.23 s / 1.65 s |
+| Requests served | 9,515 | 16,424 |
+| Peak requests/sec served | 18.7 | 61.4 |
+| Pods | 1 | 1 to 10 |
+
+Both thresholds passed. The HPA went 1, 2, 4, 6, 8, 10 over about 2.5 minutes. Each new pod took 15 to 30 s from "wanted" to "ready". CPU stayed above target (69-94%) for the whole ramp, so the HPA was always catching up, but the pods' burst headroom covered the gap. Pods returned to 1 within 315 s of the load ending, about the 5-minute window plus a sampling interval.
+
+**What broke or surprised.**
+- Two mistakes in the overlay, caught before the run:
+  - The HPA was created in the `default` namespace, because the base's `namespace: surge` doesn't apply to files the overlay adds. It showed `<unknown>` CPU because it pointed at a Deployment that doesn't exist there. Fixed by setting the namespace in the overlay.
+  - `kubectl apply` never deletes objects, so rerunning Experiment 1 after this one would have quietly kept autoscaling. `deploy.sh` now removes the HPA when the overlay has none (tested).
+- Postgres ran out of connections at 10 pods. Each pod keeps a pool of 10 connections, and 10 × 10 = 100, which is Postgres's default `max_connections`, with 3 reserved for admins. From the 9th pod on, Postgres logged "too many clients already" about 18 times a minute. No request had to wait for a connection, so the result didn't change, but this is the database ceiling that Experiment 6 is about, and it's already here at 10 pods.
+- The worst latency came at full size, not during the ramp. At peak load with 10 pods, the API's 30 s p95 jumped to 2 s for about 30 s, on every pod at once, and worst on the database and cache routes. Pod CPU was well under its limit. The cause isn't determined. A shared dependency (Postgres, Redis) or the host itself are the suspects.
+- k6's latency in Prometheus is a running total. k6 computes its p95 over the whole test so far, so its panel never showed that 2 s spike (it stayed under 0.27 s). The dashboard panel now says so. The API's own histogram gives the per-moment picture.
+
+**Decisions:** [ADR 0011](decisions/0011-hpa-on-cpu-with-defaults.md).
+
+**Trade-offs.**
+- The 10-pod cap held only because pods could burst past their request. At peak the HPA would have wanted about 15 pods.
+- Scale-down takes over 5 minutes, which is wasted capacity in a lab but protects against flapping in production.
+- Pods are counted against a 4 CPU budget: 10 × 250m = 2.5 CPUs at their limits. Actual peak use across the whole cluster was 1.27 cores and 2.8 GiB of memory.
+
+**Interview questions.**
+1. *How does the HPA decide how many pods to run?* It compares the average CPU use (relative to each pod's request) with the target and scales proportionally: at 90% average against a 60% target, it wants 1.5 times the current pods. It scales up right away but waits 5 minutes before scaling down.
+2. *Why did latency stay low even though CPU was above target the whole time?* The target is relative to the request (100m), but each pod can burst to 250m. So "above target" still left room, and the extra pods arrived before any pod hit its limit. If request and limit were equal, the same lag would have shown up as latency.
+3. *What would happen if you raised the max from 10 to 20 pods?* Each pod opens 10 database connections, so 20 pods would want 200 against Postgres's 100. Some pods couldn't get connections, and requests would wait or fail. The fix is a connection pooler like PgBouncer, or smaller pools, which is Experiment 6.

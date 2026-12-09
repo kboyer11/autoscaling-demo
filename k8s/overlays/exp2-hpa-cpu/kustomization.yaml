@@ -1,0 +1,18 @@
+# Experiment 2: the baseline plus a CPU-based HPA (1 to 10 pods, 60% target).
+# The only change from exp1-baseline is the autoscaler.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Files added here don't inherit the base's namespace, so set it again.
+namespace: surge
+resources:
+  - ../../base
+  - hpa.yaml
+patches:
+  # The HPA owns the replica count now. If the Deployment kept `replicas: 1`,
+  # every `kubectl apply` would reset a scaled-up Deployment back to 1 pod.
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      - op: remove
+        path: /spec/replicas
