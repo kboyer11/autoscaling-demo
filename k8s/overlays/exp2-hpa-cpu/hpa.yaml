@@ -1,0 +1,30 @@
+# Experiment 2: scale the API on CPU with Kubernetes' default scaling behavior.
+# The HPA compares each pod's CPU use with its request (100m) and adds or removes
+# pods to keep the average near the target. Experiment 3 tunes the behavior;
+# this one deliberately uses the defaults, so it shows what you get out of the box.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/component: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  minReplicas: 1
+  # 10 pods x 250m limit = 2.5 CPUs, the most the 4 CPU budget allows next to
+  # Postgres, Redis, monitoring and k6. Also ~160 req/s of capacity (about 16
+  # per pod, measured in Experiment 1), well above the standard profile's peak.
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # 60% of the 100m request = 60m per pod. Leaves headroom: a pod can burst
+          # to its 250m limit while new pods start, instead of saturating first.
+          averageUtilization: 60
