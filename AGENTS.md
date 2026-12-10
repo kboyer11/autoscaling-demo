@@ -105,7 +105,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 | 3 | Observability (metrics-server, kube-prometheus-stack, dashboard) | ✅ done | API scraped every 5s; 8-panel dashboard from git; Grafana password generated into `.env`; idle ~2.6 GB |
 | 4 | k6 harness + Exp 1 baseline | ✅ done | Liveness restarted the overloaded pod 5x; fixed with async `/healthz` (ADR 0010). Baseline run 20261209T005755Z: 30.6% failed, p95 12.6 s, 0 restarts |
 | 5 | Exp 2: HPA on CPU | ✅ done | 0% failed, p95 232 ms, 1→10 pods in ~2.5 min, back to 1 in 315 s. Postgres hit max_connections at 10 pods (100 = 10×10) |
-| 6 | Exp 3: tuned HPA + faster startup | ⬜ | |
+| 6 | Exp 3: tuned HPA + faster startup | ✅ done | 40% target + faster probes (default scale-up policy was never the limit, ADR 0012). Spike profile: p95 414→201 ms, ramp pain ~60→30 s, but p99 1.4→3.0 s from a Postgres CPU burst as pods start |
 | 7 | Exp 4: KEDA on RPS | ⬜ | |
 | 8 | Exp 5: chaos | ⬜ | |
 | 9 | Exp 6: DB bottleneck → PgBouncer | ⬜ | |
@@ -161,13 +161,14 @@ Run `make help` for the live list. Current targets:
 | `make up` | `cluster-up` + `monitoring` + `deploy` from scratch |
 | `make exp1` | Experiment 1: builds, deploys `exp1-baseline`, runs k6 with `PROFILE` (default `standard`, ~8 min), saves `results/exp1-baseline/<UTC time>/` |
 | `make exp2` | Experiment 2: HPA on CPU (1-10 pods, 60%). Same as `exp1` plus a scale-down wait (~15 min) |
+| `make exp3` | Experiment 3: exp2 with a 40% target and faster probes. Compare with `exp2` on `PROFILE=spike` |
 | `make status` | Pods, Services, Ingress and HPAs in `surge`, plus `kubectl top pods` |
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
 Host ports are overridable: `HOST_PORT` (cluster, default 8080), `API_PORT` (compose, default 8000) and `GRAFANA_PORT` (default 3000) and `PROM_PORT` (Prometheus port-forward during experiments, default 9090), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks all four, plus cgroup v2, CPU architecture and Linux inotify limits.
 
-Planned (add as phases land): `exp3` … `exp6`.
+Planned (add as phases land): `exp4` … `exp6`.
 
 Local endpoints: API `http://localhost:8000` (compose) or `http://localhost:8080` (through Traefik in kind). Swagger UI at `/docs`.
 

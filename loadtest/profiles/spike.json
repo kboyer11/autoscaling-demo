@@ -1,0 +1,30 @@
+{
+  "description": "Sudden surge: 0 to 300 VUs in 1 minute, hold 4 minutes, then down. About the same peak as standard (55-60 requests/sec, ~3.5x one pod) but arriving 5x faster, so how quickly capacity arrives decides the result. Used to compare Experiments 2 and 3.",
+  "stages": [
+    {
+      "duration": "1m",
+      "target": 300
+    },
+    {
+      "duration": "4m",
+      "target": 300
+    },
+    {
+      "duration": "1m",
+      "target": 0
+    }
+  ],
+  "gracefulRampDown": "30s",
+  "sleep": {
+    "min": 3,
+    "max": 7
+  },
+  "thresholds": {
+    "http_req_duration": [
+      "p(95)<500"
+    ],
+    "http_req_failed": [
+      "rate<0.01"
+    ]
+  }
+}

@@ -14,6 +14,7 @@ loadtest/
 └── profiles/
     ├── smoke.json       # ≤ 20 VUs, ~1 min, used by CI
     ├── standard.json    # ramp to ~300 VUs over ~8 min; must clearly overload 1 pod
+    ├── spike.json       # 0 to 300 VUs in 1 min; shows how fast capacity arrives (Exp 2 vs 3)
     └── heavy.json       # higher, for bigger machines
 ```
 

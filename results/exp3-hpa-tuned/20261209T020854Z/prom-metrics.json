@@ -1,0 +1,79 @@
+{
+  "metrics": {
+    "api_restarts": {
+      "description": "API container restarts during the run (liveness failures, OOM kills)",
+      "promql": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"surge\", container=\"api\"}[366s])) or vector(0)",
+      "value": 0.0
+    },
+    "error_rate_5xx": {
+      "description": "Share of API responses that were 5xx (k6's failure rate is in summary.json)",
+      "promql": "(sum(increase(http_requests_total{namespace=\"surge\", job=\"api\", route=~\"/api/.*\", status=~\"5..\"}[366s])) or vector(0)) / sum(increase(http_requests_total{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[366s]))",
+      "value": 0.0
+    },
+    "min_pods": {
+      "description": "Fewest API pods ready at once (0 means no pod was ready, e.g. readiness flapping)",
+      "promql": "min_over_time(kube_deployment_status_replicas_available{namespace=\"surge\", deployment=\"api\"}[366s])",
+      "value": 1.0
+    },
+    "p50_seconds": {
+      "description": "API latency p50 over the whole run",
+      "promql": "histogram_quantile(0.50, sum by (le) (increase(http_request_duration_seconds_bucket{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[366s])))",
+      "value": 0.017206590589441413
+    },
+    "p95_seconds": {
+      "description": "API latency p95 over the whole run",
+      "promql": "histogram_quantile(0.95, sum by (le) (increase(http_request_duration_seconds_bucket{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[366s])))",
+      "value": 0.19996534249691683
+    },
+    "p99_seconds": {
+      "description": "API latency p99 over the whole run",
+      "promql": "histogram_quantile(0.99, sum by (le) (increase(http_request_duration_seconds_bucket{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[366s])))",
+      "value": 1.5231284241574412
+    },
+    "peak_cpu_cores": {
+      "description": "Highest total CPU used by all API pods (cores)",
+      "promql": "max_over_time(sum(rate(container_cpu_usage_seconds_total{namespace=\"surge\", container=\"api\"}[1m]))[366s:15s])",
+      "value": 0.9974399547685451
+    },
+    "peak_db_pool_waiting": {
+      "description": "Most requests waiting for a DB connection at once",
+      "promql": "max_over_time(sum(db_pool_requests_waiting{namespace=\"surge\", job=\"api\"})[366s:5s])",
+      "value": 0.0
+    },
+    "peak_desired_pods": {
+      "description": "Most pods the autoscaler asked for (no value when there is no autoscaler)",
+      "promql": "max_over_time(kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"surge\"}[366s])",
+      "value": 10.0
+    },
+    "peak_in_flight": {
+      "description": "Most requests being processed at once, all pods",
+      "promql": "max_over_time(sum(http_requests_in_flight{namespace=\"surge\", job=\"api\"})[366s:5s])",
+      "value": 63.0
+    },
+    "peak_p95_seconds": {
+      "description": "Worst 30s window of API latency p95",
+      "promql": "max_over_time(histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[30s])))[366s:5s])",
+      "value": 2.2989999999999995
+    },
+    "peak_pods": {
+      "description": "Most API pods ready at once",
+      "promql": "max_over_time(kube_deployment_status_replicas_available{namespace=\"surge\", deployment=\"api\"}[366s])",
+      "value": 10.0
+    },
+    "peak_rps": {
+      "description": "Highest requests/sec served (30s average)",
+      "promql": "max_over_time(sum(rate(http_requests_total{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[30s]))[366s:5s])",
+      "value": 60.06299780914346
+    },
+    "requests_total": {
+      "description": "Requests the API answered during the run. An estimate: increase() extrapolates to the window edges, so it can read ~10% high on short runs. k6's exact count is in summary.json",
+      "promql": "sum(increase(http_requests_total{namespace=\"surge\", job=\"api\", route=~\"/api/.*\"}[366s]))",
+      "value": 17704.6796612633
+    }
+  },
+  "window": {
+    "end": "2026-12-09T02:15:00Z",
+    "seconds": 366,
+    "start": "2026-12-09T02:08:54Z"
+  }
+}
