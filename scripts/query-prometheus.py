@@ -40,6 +40,10 @@ QUERIES: dict[str, tuple[str, str]] = {
         'min_over_time(kube_deployment_status_replicas_available{namespace="surge", deployment="api"}[$D])',
         "Fewest API pods ready at once (0 means no pod was ready, e.g. readiness flapping)",
     ),
+    "avg_pods": (
+        'avg_over_time(kube_deployment_status_replicas_available{namespace="surge", deployment="api"}[$D])',
+        "Average API pods ready during the run (cost: pod-hours = avg_pods x run hours)",
+    ),
     "peak_desired_pods": (
         'max_over_time(kube_horizontalpodautoscaler_status_desired_replicas{namespace="surge"}[$D])',
         "Most pods the autoscaler asked for (no value when there is no autoscaler)",
