@@ -299,3 +299,54 @@ Both thresholds passed. The HPA went 1, 2, 4, 6, 8, 10 over about 2.5 minutes. E
 1. *How does the HPA decide how many pods to run?* It compares the average CPU use (relative to each pod's request) with the target and scales proportionally: at 90% average against a 60% target, it wants 1.5 times the current pods. It scales up right away but waits 5 minutes before scaling down.
 2. *Why did latency stay low even though CPU was above target the whole time?* The target is relative to the request (100m), but each pod can burst to 250m. So "above target" still left room, and the extra pods arrived before any pod hit its limit. If request and limit were equal, the same lag would have shown up as latency.
 3. *What would happen if you raised the max from 10 to 20 pods?* Each pod opens 10 database connections, so 20 pods would want 200 against Postgres's 100. Some pods couldn't get connections, and requests would wait or fail. The fix is a connection pooler like PgBouncer, or smaller pools, which is Experiment 6.
+
+---
+
+## Phase 6: Experiment 3, faster scaling
+
+**What was built.**
+- `k8s/overlays/exp3-hpa-tuned/`, built on the Experiment 2 overlay with two changes:
+  - CPU target 60% → 40%
+  - faster probes: startup every 1 s, readiness every 2 s
+- A `spike` load profile: 0 to 300 VUs in 1 minute, then hold.
+- `make exp3`.
+
+**Why the plan changed.** The plan said to tune the HPA's scale-up rules to "allow doubling every 15 s, no stabilization". Those are already Kubernetes' defaults, and Experiment 2 never hit them: it added pods as fast as the CPU readings justified. Writing the defaults out as "tuned" would have changed nothing. So Experiment 3 changes what actually sets the speed:
+- when scaling starts: the target
+- how soon a new pod takes traffic: the probes
+
+The standard profile ramps too gently to show scaling speed (Experiment 2's p95 stayed under 0.2 s throughout its ramp), so Experiments 2 and 3 were compared on a new spike profile. See [ADR 0012](decisions/0012-tune-target-and-probes-not-scale-up-policy.md).
+
+**Measured along the way.**
+- A new pod is Ready 6 to 8 s after creation when the cluster is idle.
+- Most of that is Python importing FastAPI and psycopg: about 1 s of CPU, stretched to 4 to 6 s by the 0.25 CPU limit (5.6 s at 0.25 CPU, 0.98 s at 1 CPU).
+- Raising the limit would make startup faster but would also change each pod's serving capacity, so it wasn't done.
+
+**Result** (spike profile, one run each):
+
+| | Exp 2 (60%, default probes) | Exp 3 (40%, fast probes) |
+|---|---|---|
+| k6 p95 / p99 / max | 414 ms / 1,381 ms / 3.3 s | 201 ms / 2,955 ms / 6.2 s |
+| Ramp seconds with API p95 > 0.5 s | about 60 | about 30 |
+| All 10 pods ready | t=90 s | t=75 s |
+| Failed requests | 0% | 0% |
+
+Capacity arrived sooner, p95 halved, and the painful part of the ramp was about half as long. Both runs hit the 10-pod cap, so peak cost was the same. With the lower target, pods stayed at 10 a bit longer after the load.
+
+**What broke or surprised: the database became the slow part.** Right after the last pods joined, the orders and items routes hit about 4.9 s p99 on every pod at once, while `/api/work` stayed at 1 s. No request was waiting for a pool connection. Postgres's CPU jumped about 5×, and it was throttled at its 0.5 CPU limit in 27% of periods. The earlier mid-run spike in Experiment 2's standard run shows the same Postgres throttling.
+
+The likely trigger is nine new pods starting within about 40 s. Each one runs the 10,000-row seed query at startup and opens 10 connections, about 2 s of Postgres CPU in total. Faster scaling starts pods closer together, which concentrates that load. This is a strong correlation, not a proof. The obvious test is to skip the seed query when the data already exists and rerun.
+
+So the tail got worse (p99 1.4 s → 3.0 s). With one run each, p99 and max are noisy, and the comparison is suggestive rather than conclusive.
+
+**Decisions:** [ADR 0012](decisions/0012-tune-target-and-probes-not-scale-up-policy.md).
+
+**Trade-offs.**
+- A lower target means more pods for the same load. Here both runs hit the cap, so the extra cost only showed as a slower scale-down.
+- Faster readiness checks also drop an overloaded pod a bit sooner. That's why failureThreshold went from 2 to 4: an overloaded pod is still dropped after about the same time (8 s vs 10 s).
+- The real limit on scaling speed was Python's startup under a small CPU limit, plus a database that has to absorb every new pod's startup work.
+
+**Interview questions.**
+1. *You were asked to tune the HPA's scale-up policy. What did you do?* I checked what it was limited by first. The defaults already allow doubling every 15 s with no delay, and the HPA never hit that limit, so tuning it would have been a no-op. I changed the target (when scaling starts) and the probes (how fast new pods take traffic), and wrote down why.
+2. *Scaling got faster but p99 got worse. Why?* Pods arrived closer together, and each one does startup work against Postgres: a seed query and 10 new connections. Postgres, at its CPU limit, got throttled, and every pod's database requests slowed at once. Scaling the API concentrates load on the shared dependency.
+3. *Why compare on a new profile instead of the standard one?* The standard ramp was gentle enough that Experiment 2 never fell behind during it, so faster scaling had nothing to improve. A spike puts scaling speed on the critical path. Both experiments ran on it with the same image, so the comparison is fair.

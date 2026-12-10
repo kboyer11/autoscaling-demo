@@ -2,7 +2,7 @@
 
 A FastAPI service on Kubernetes, load-tested with k6 to measure how well it autoscales. Prometheus and Grafana record each run, and the results are published here.
 
-Status: the API, CI, the Kubernetes deployment, monitoring and the load-test harness are done. Experiments 1 and 2 have run; 3 to 6 are next.
+Status: the API, CI, the Kubernetes deployment, monitoring and the load-test harness are done. Experiments 1 to 3 have run; 4 to 6 are next.
 
 ## Experiments
 
@@ -84,6 +84,7 @@ make status
 make grafana
 make exp1
 make exp2
+make exp3 PROFILE=spike
 make cluster-down
 ```
 
