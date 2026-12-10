@@ -1,0 +1,40 @@
+# Experiment 3: Experiment 2 tuned so capacity arrives sooner. Two changes, one
+# idea ("react faster"), both measured against Experiment 2 on the spike profile:
+#   1. HPA CPU target 60% -> 40%: scaling starts at lower load, with more headroom.
+#   2. Faster probes: a new pod is checked for startup every 1s (was 2s) and joins
+#      Traefik within ~2s of starting (readiness every 2s, was 5s).
+# Scale-up *policies* are left at the defaults on purpose: Experiment 2 showed they
+# were never the limit (ADR 0012).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+resources:
+  - ../exp2-hpa-cpu
+patches:
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: api
+    patch: |-
+      - op: replace
+        path: /spec/metrics/0/resource/target/averageUtilization
+        value: 40
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      # Same 60s startup budget as the base (1s x 60), checked twice as often.
+      - op: replace
+        path: /spec/template/spec/containers/0/startupProbe/periodSeconds
+        value: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/startupProbe/failureThreshold
+        value: 60
+      # Checked every 2s so new pods join sooner. failureThreshold 4 keeps the time
+      # to drop an overloaded pod about the same as the base (2s x 4 = 8s vs 5s x 2 = 10s),
+      # so this doesn't make readiness flapping under overload worse.
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/periodSeconds
+        value: 2
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/failureThreshold
+        value: 4
