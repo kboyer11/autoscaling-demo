@@ -1,0 +1,16 @@
+# Experiment 3 variant: the same tuned HPA, but never fewer than 2 pods.
+# One change from exp3-hpa-tuned: minReplicas 1 -> 2. It trades a permanent
+# extra pod (cost) for not starting a surge on a single pod (latency).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+resources:
+  - ../exp3-hpa-tuned
+patches:
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
