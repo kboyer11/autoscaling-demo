@@ -43,15 +43,36 @@ pool = ConnectionPool(
 )
 
 
-def migrate_and_seed(retries: int = 30, delay: float = 1.0) -> None:
-    """Create tables and seed items. Idempotent and safe to run from many pods."""
+def _already_seeded(conn: psycopg.Connection) -> bool:
+    """True if both tables exist and the last seed row is there.
+
+    The seed is a single INSERT, so if item SEED_ITEMS exists, all of them do.
+    Costs ~1 ms, against ~220 ms of Postgres CPU for the full idempotent INSERT,
+    which every new pod used to run. Ten pods starting together under load made
+    Postgres hit its CPU limit (Experiment 3, ADR 0013)."""
+    row = conn.execute("SELECT to_regclass('items') IS NOT NULL AND to_regclass('orders') IS NOT NULL").fetchone()
+    if not row[0]:
+        return False
+    return conn.execute("SELECT 1 FROM items WHERE id = %s", (settings.seed_items,)).fetchone() is not None
+
+
+def migrate_and_seed(retries: int = 30, delay: float = 1.0) -> bool:
+    """Create tables and seed items. Idempotent and safe to run from many pods.
+
+    Returns True if it did the work, False if the data was already there."""
     for attempt in range(1, retries + 1):
         try:
             with psycopg.connect(settings.database_url, autocommit=True) as conn:
+                # Fast path for scale-up: no lock and no INSERT when another pod
+                # already did it.
+                if _already_seeded(conn):
+                    log.info("schema and %d items already present; skipping seed", settings.seed_items)
+                    return False
                 conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_ID,))
                 try:
                     conn.execute(SCHEMA)
-                    # generate_series seeds 10k rows in one round trip (~50 ms).
+                    # generate_series seeds 10k rows in one round trip (~220 ms of
+                    # Postgres time, measured, even when every row already exists).
                     conn.execute(
                         """
                         INSERT INTO items (id, name, price_cents)
@@ -64,7 +85,7 @@ def migrate_and_seed(retries: int = 30, delay: float = 1.0) -> None:
                 finally:
                     conn.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_ID,))
             log.info("schema ready, %d items seeded", settings.seed_items)
-            return
+            return True
         except psycopg.OperationalError as exc:
             if attempt == retries:
                 raise

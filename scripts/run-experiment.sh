@@ -42,10 +42,12 @@ PYTHON="$(command -v python3 || command -v python || true)"
 
 utc_now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-# Wait until the API is at its minimum size: the HPA's minReplicas if one exists,
-# otherwise the Deployment's replicas. Prints the seconds waited.
+# Wait until the API is at exactly its minimum size, all pods ready: the HPA's
+# minReplicas if one exists, otherwise the Deployment's replicas. Exactly, not
+# "at most": with minReplicas 2 the HPA adds the second pod a few seconds after
+# deploy, and the run must not start before it's there. Prints the seconds waited.
 wait_for_min_pods() {
-  local timeout="$1" waited=0 want have hpa
+  local timeout="$1" waited=0 want have ready hpa
   hpa="$(k -n "$NAMESPACE" get hpa -o name 2>/dev/null | head -n 1)"
   while :; do
     if [ -n "$hpa" ]; then
@@ -54,7 +56,8 @@ wait_for_min_pods() {
       want="$(k -n "$NAMESPACE" get deploy/api -o jsonpath='{.spec.replicas}')"
     fi
     have="$(k -n "$NAMESPACE" get deploy/api -o jsonpath='{.status.replicas}')"
-    if [ "${have:-0}" -le "${want:-1}" ]; then break; fi
+    ready="$(k -n "$NAMESPACE" get deploy/api -o jsonpath='{.status.readyReplicas}')"
+    if [ "${have:-0}" -eq "${want:-1}" ] && [ "${ready:-0}" -eq "${want:-1}" ]; then break; fi
     if [ "$waited" -ge "$timeout" ]; then
       log "Still $have pods after ${waited}s (minimum $want); continuing anyway" >&2
       break
@@ -72,6 +75,29 @@ bash "$ROOT/scripts/deploy.sh" "$OVERLAY" "$TAG"
 log "Waiting for the API to be at its minimum size before the run"
 pre_wait="$(wait_for_min_pods "$SCALE_DOWN_TIMEOUT")"
 k -n "$NAMESPACE" rollout status deployment/api --timeout=180s
+
+# The HPA ignores CPU from a pod younger than 5 minutes (its CPU initialization
+# period) whenever that pod isn't ready. A fresh, overloaded pod flaps readiness,
+# so with one pod the HPA gets no reading and can't scale up at all: that stalled
+# a run for 4.5 minutes. Start every HPA run with pods past that period, so runs
+# begin from the same steady state.
+pod_age_wait=0
+if [ -n "$(k -n "$NAMESPACE" get hpa -o name 2>/dev/null)" ]; then
+  MIN_POD_AGE="${MIN_POD_AGE:-320}"
+  while :; do
+    youngest="$(k -n "$NAMESPACE" get pods -l app.kubernetes.io/name=api -o jsonpath='{.items[*].status.startTime}' \
+      | "$PYTHON" -c 'import sys, datetime as d
+now = d.datetime.now(d.timezone.utc)
+ages = [(now - d.datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() for t in sys.stdin.read().split()]
+print(int(min(ages)) if ages else 0)')"
+    [ "$youngest" -ge "$MIN_POD_AGE" ] && break
+    if [ "$pod_age_wait" -eq 0 ]; then
+      log "Waiting until every API pod is ${MIN_POD_AGE}s old (youngest: ${youngest}s), so the HPA counts its CPU"
+    fi
+    sleep 15
+    pod_age_wait=$((pod_age_wait + 15))
+  done
+fi
 
 # --------------------------------------------------------- port-forward ---
 
@@ -143,7 +169,7 @@ k6_version="$(k6 version 2>/dev/null | head -n 1)"
 
 RUN_META="$RUN_DIR/run-meta.json" OVERLAY="$OVERLAY" PROFILE="$PROFILE" TAG="$TAG" \
 GIT_SHA="$git_sha" GIT_DIRTY="$git_dirty" DOCKER_CPUS="$docker_cpus" DOCKER_MEM="$docker_mem" \
-K6_VERSION="$k6_version" START="$START" END="$END" K6_RC="$K6_RC" PRE_WAIT="$pre_wait" \
+K6_VERSION="$k6_version" START="$START" END="$END" K6_RC="$K6_RC" PRE_WAIT="$pre_wait" POD_AGE_WAIT="$pod_age_wait" \
 SCALE_DOWN_WAITED="$scale_down_waited" PODS_AFTER="${pods_after:-0}" BASE_URL="$BASE_URL" \
 "$PYTHON" - <<'EOF'
 import json
@@ -166,6 +192,7 @@ meta = {
     "k6_exit_code": int(e["K6_RC"]),
     "thresholds_passed": e["K6_RC"] == "0",
     "pre_run_wait_seconds": int(e["PRE_WAIT"]),
+    "pod_age_wait_seconds": int(e["POD_AGE_WAIT"]),
     "scale_down_wait_seconds": int(e["SCALE_DOWN_WAITED"]),
     "pods_after_scale_down_wait": int(e["PODS_AFTER"]),
     "chaos": False,

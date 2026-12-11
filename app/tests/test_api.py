@@ -1,7 +1,19 @@
 import inspect
 
 import cache
+import db
 import main
+
+# --------------------------------------------------------------- startup ---
+
+
+def test_second_startup_skips_the_seed(client):
+    # The client fixture already ran startup, so the data exists. A new pod must
+    # take the fast path instead of re-running the 10k-row INSERT (ADR 0013).
+    assert db.migrate_and_seed() is False
+    r = client.get("/api/items/10000")
+    assert r.status_code == 200
+
 
 # ---------------------------------------------------------------- health ---
 

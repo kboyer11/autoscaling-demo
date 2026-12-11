@@ -37,6 +37,8 @@ One run each on the spike profile (`results/exp2-hpa-cpu/20261209T015611Z/`, `re
 
 The goal held: capacity arrived sooner and the painful part of the ramp was about half as long. The tail got worse. Right after the last pods joined, database and cache routes hit about 4.9 s p99 on every pod at once, while Postgres was CPU-throttled at its 0.5 CPU limit. The likely trigger is nine pods starting within about 40 s, each running the startup seed query and opening 10 connections. That isn't proven, and with one run each the p99 comparison is suggestive only.
 
+Follow-up: skipping the seed when the data exists removed the Postgres burst on a rerun ([ADR 0013](0013-skip-seed-when-data-exists.md)).
+
 ## Consequences
 - A lower target runs more pods for the same load. The results report peak pods next to latency, so the cost is visible.
 - The probes check more often: about 0.5 requests/sec per pod from the kubelet instead of 0.2. That's negligible next to the load.
