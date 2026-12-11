@@ -27,7 +27,8 @@ k8s/
 └── overlays/
     ├── exp1-baseline/           # replicas: 1, no HPA
     ├── exp2-hpa-cpu/            # + HPA: min 1, max 10, 60% CPU
-    ├── exp3-hpa-tuned/          # exp2 + HPA behavior + faster startup
+    ├── exp3-hpa-tuned/          # exp2 + 40% target + faster probes
+    ├── exp3-min2/               # exp3 + minReplicas 2 (cost vs latency)
     ├── exp4-keda-rps/           # ScaledObject; our HPA must NOT exist
     ├── exp5-chaos/              # exp3 + graceful-shutdown settings (chaos runs from scripts/)
     └── exp6-pgbouncer/          # PgBouncer between api and postgres

@@ -7,7 +7,7 @@ The owner has to explain every part of this system in interviews. Docs are writt
 ## ADRs: `docs/decisions/NNNN-kebab-title.md`
 
 - Write one for each meaningful choice: anything an interviewer could ask "why did you do it that way?" about. Examples: kind vs k3d, Traefik vs alternatives, CPU vs RPS scaling, HPA behavior numbers, PgBouncer transaction mode, min replicas 1 vs 2, readiness probe design.
-- Numbering is sequential with 4 digits, never reused. Check the highest existing number first. Existing: 0001 (one uvicorn worker per pod), 0002 (schema setup on startup), 0003 (integration tests against real services), 0004 (CI runs make targets), 0005 (kind), 0006 (Traefik), 0007 (restricted Pod Security), 0008 (kube-prometheus-stack for monitoring), 0009 (load test design), 0010 (health checks under overload), 0011 (HPA on CPU with default behavior), 0012 (Exp 3 tunes target and probes, not scale-up policy).
+- Numbering is sequential with 4 digits, never reused. Check the highest existing number first. Existing: 0001 (one uvicorn worker per pod), 0002 (schema setup on startup), 0003 (integration tests against real services), 0004 (CI runs make targets), 0005 (kind), 0006 (Traefik), 0007 (restricted Pod Security), 0008 (kube-prometheus-stack for monitoring), 0009 (load test design), 0010 (health checks under overload), 0011 (HPA on CPU with default behavior), 0012 (Exp 3 tunes target and probes, not scale-up policy), 0013 (skip seed when data exists), 0014 (runs start with settled pods).
 - Length: about 10–25 lines. Structure:
 
   ```markdown

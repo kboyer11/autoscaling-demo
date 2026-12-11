@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Surge load test: spike</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem;max-width:44rem}td,th{padding:.3rem .8rem;border-bottom:1px solid #ddd;text-align:left}.ok{color:#176f2c}.fail{color:#b3261e}</style>
+</head><body>
+<h1>Surge load test: spike</h1>
+<table><tr><th>Profile</th><td>spike</td></tr><tr><th>Requests</th><td>15731</td></tr><tr><th>Requests/sec (average)</th><td>43.2</td></tr><tr><th>Max VUs</th><td>300</td></tr><tr><th>Latency p50</th><td>35.1 ms</td></tr><tr><th>Latency p95</th><td>654.3 ms</td></tr><tr><th>Latency p99</th><td>2761.2 ms</td></tr><tr><th>Latency max</th><td>37104.8 ms</td></tr><tr><th>Failed requests</th><td>0.00%</td></tr></table>
+<h2>Thresholds</h2>
+<table><tr><td class="fail">FAIL</td><td>http_req_duration p(95)&lt;500</td></tr><tr><td class="ok">PASS</td><td>http_req_failed rate&lt;0.01</td></tr></table>
+</body></html>

@@ -350,3 +350,41 @@ So the tail got worse (p99 1.4 s → 3.0 s). With one run each, p99 and max are 
 1. *You were asked to tune the HPA's scale-up policy. What did you do?* I checked what it was limited by first. The defaults already allow doubling every 15 s with no delay, and the HPA never hit that limit, so tuning it would have been a no-op. I changed the target (when scaling starts) and the probes (how fast new pods take traffic), and wrote down why.
 2. *Scaling got faster but p99 got worse. Why?* Pods arrived closer together, and each one does startup work against Postgres: a seed query and 10 new connections. Postgres, at its CPU limit, got throttled, and every pod's database requests slowed at once. Scaling the API concentrates load on the shared dependency.
 3. *Why compare on a new profile instead of the standard one?* The standard ramp was gentle enough that Experiment 2 never fell behind during it, so faster scaling had nothing to improve. A spike puts scaling speed on the critical path. Both experiments ran on it with the same image, so the comparison is fair.
+
+---
+
+## Phase 6 follow-up: the seed query and minReplicas 2
+
+**What was built.**
+- The startup seed is skipped when the data already exists: two quick lookups instead of a 10,000-row `INSERT ... ON CONFLICT` that cost about 220 ms of Postgres CPU per pod ([ADR 0013](decisions/0013-skip-seed-when-data-exists.md)).
+- `k8s/overlays/exp3-min2/`: Experiment 3 with `minReplicas: 2`, and `make exp3-min2`.
+- `query-prometheus.py` records `avg_pods`, the average pods during a run, as a cost figure.
+- The runner waits until API pods are at least 5 minutes old before starting the load ([ADR 0014](decisions/0014-runs-start-with-settled-pods.md)).
+
+**How it works.**
+- The HPA skips the CPU of a pod that is younger than 5 minutes and not ready, so startup spikes don't trigger scaling. A single overloaded pod also goes unready on and off, and if it's young, the HPA has nothing to measure and stays at 1.
+
+**Result** (spike profile, one run each, same image):
+
+| | Exp 3, min 1 | Exp 3, min 2 |
+|---|---|---|
+| Failed requests | 0.28% | 0.00% |
+| k6 p95 / p99 / max | 576 ms / 5,802 ms / 10.6 s | 193 ms / 702 ms / 2.4 s |
+| Fewest pods ready | 0 | 2 |
+| Average pods during the run | 8.17 | 8.61 |
+| Pods when idle | 1 | 2 |
+
+- With the seed skipped, Postgres stayed at 0.07 cores and at most 3% throttled while nine pods started, against 0.12 cores and 21% in the first Experiment 3 run. p99 after all pods were ready stayed under 1 s. That supports the seed explanation.
+- The minimum of 2 removed the worst of the ramp. The HPA reacted at the same moment in both runs, but one pod dropped out of rotation before help arrived and two didn't. It cost about 5% more pod-time during the run, and double the API's idle footprint.
+
+**What broke or surprised.**
+- The first rerun of Experiment 3 couldn't scale for 4.5 minutes: 31.5% of requests failed. The runner had just deployed a new image, the single pod was a minute old, it flapped under the spike, and the HPA's 5-minute rule meant it never got a CPU reading. Its events said so: "did not receive metrics for targeted pods (pods might be unready)". The first Experiment 3 run escaped this by scaling at t=30, before the pod started flapping. The fix was to start every run from pods older than 5 minutes.
+- The first `minReplicas: 2` run had a 35 s stall where k6's metrics and node CPU samples stopped but Prometheus's targets stayed up. It caused a 37 s max. The cause wasn't found, so the run was kept and repeated.
+- Even with settled pods, when the HPA scales varies by up to 15 s between runs, depending on when metrics-server's CPU sample lands. At t=30 one run read 165% and the other read 8% with the pod in the same state.
+
+**Decisions:** [ADR 0013](decisions/0013-skip-seed-when-data-exists.md), [ADR 0014](decisions/0014-runs-start-with-settled-pods.md).
+
+**Interview questions.**
+1. *How did you confirm the database was the cause of the p99 burst?* I removed the suspected cause, the seed query every new pod ran, and reran the same experiment. Postgres's CPU during scale-up dropped from 0.12 to 0.07 cores, throttling from 21% to 3%, and p99 after scale-up from 1.9 s to under 1 s. One run each, so it supports the explanation rather than proving it.
+2. *Why did the HPA sit at one pod while that pod was at 200% CPU?* For 5 minutes after a pod starts, the HPA ignores its CPU whenever it isn't ready, so startup spikes don't cause scaling. The overloaded pod kept failing readiness, so the HPA had no data at all. A minimum of 2 pods, or starting from settled pods, avoids it.
+3. *Is minReplicas 2 worth it?* For a spiky service, yes: it was the difference between dropping requests and not, for about 5% more pod-time under load. The real cost is the idle baseline, which doubles. For a service with gentle ramps, one pod is enough, as Experiment 2's standard run showed.
