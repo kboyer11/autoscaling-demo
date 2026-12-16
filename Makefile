@@ -36,6 +36,7 @@ PROFILE      ?= standard
 # Git short SHA, plus -dirty-<time> if there are uncommitted changes. Evaluated once per make run.
 IMAGE_TAG    := $(shell bash -c 'source scripts/lib.sh && image_tag')
 IMAGE        := surge-api:$(IMAGE_TAG)
+PGBOUNCER_IMAGE := surge-pgbouncer:$(IMAGE_TAG)
 
 .PHONY: help
 help: ## Show this help
@@ -94,6 +95,7 @@ lint: .env ## Ruff lint + format check, shellcheck, hadolint, actionlint
 	$(COMPOSE) --profile test run --rm --no-deps tests sh -c 'ruff check --no-cache . && ruff format --no-cache --check .'
 	docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) -x scripts/*.sh
 	docker run --rm -i $(HADOLINT_IMAGE) < app/Dockerfile
+	docker run --rm -i $(HADOLINT_IMAGE) < pgbouncer/Dockerfile
 	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -no-color
 
 .PHONY: format
@@ -136,9 +138,10 @@ grafana: ## Open Grafana on localhost:GRAFANA_PORT (default 3000) until Ctrl-C
 	bash scripts/grafana.sh
 
 .PHONY: build
-build: ## Build the API image tagged with the git SHA and load it into kind
+build: ## Build the API and PgBouncer images tagged with the git SHA and load them into kind
 	docker build --target runtime -t $(IMAGE) app
-	kind load docker-image $(IMAGE) --name $(CLUSTER_NAME)
+	docker build -t $(PGBOUNCER_IMAGE) pgbouncer
+	kind load docker-image $(IMAGE) $(PGBOUNCER_IMAGE) --name $(CLUSTER_NAME)
 
 .PHONY: deploy
 deploy: .env build ## Build, load and deploy OVERLAY (default exp1-baseline)
@@ -170,6 +173,14 @@ exp4: .env keda build ## Experiment 4: exp3 scaled by KEDA on requests/sec inste
 .PHONY: exp5
 exp5: .env build ## Experiment 5: exp3 with a random API pod deleted every 20s during the load
 	CHAOS=1 bash scripts/run-experiment.sh exp5-chaos $(PROFILE) $(IMAGE_TAG)
+
+.PHONY: exp6-bottleneck
+exp6-bottleneck: .env build ## Experiment 6, part 1: exp3 with Postgres limited to 50 connections
+	bash scripts/run-experiment.sh exp6-db-bottleneck $(PROFILE) $(IMAGE_TAG)
+
+.PHONY: exp6
+exp6: .env build ## Experiment 6, part 2: the same 50-connection Postgres behind PgBouncer
+	bash scripts/run-experiment.sh exp6-pgbouncer $(PROFILE) $(IMAGE_TAG)
 
 .PHONY: status
 status: ## Show pods, services, ingress and HPAs in the surge namespace, plus pod CPU/memory

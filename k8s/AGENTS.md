@@ -31,7 +31,8 @@ k8s/
     ├── exp3-min2/               # exp3 + minReplicas 2 (cost vs latency)
     ├── exp4-keda-rps/           # ScaledObject; our HPA must NOT exist
     ├── exp5-chaos/              # same as exp3; chaos runs from scripts/ (graceful-shutdown settings are in the base)
-    └── exp6-pgbouncer/          # PgBouncer between api and postgres
+    ├── exp6-db-bottleneck/      # exp3 + Postgres max_connections 50
+    └── exp6-pgbouncer/          # exp6-db-bottleneck + PgBouncer between api and postgres
 ```
 
 One file per component, holding all of its objects. Create overlay directories as phases need them. Delete a directory's `.gitkeep` once it contains real files.

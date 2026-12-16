@@ -1,0 +1,20 @@
+# Experiment 6, part 1: show the database connection ceiling.
+# Experiment 3 with Postgres max_connections lowered from 100 (the default) to
+# 50. Every API pod holds a fixed pool of 10 connections (DB_POOL_SIZE), so at
+# the HPA's 10 pods the API wants 100: pods past the fifth can't connect.
+# The real limit was already hit in Experiment 2 (10 pods x 10 = 100, the
+# default); 50 makes it show at half the scale (ADR 0017).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+resources:
+  - ../exp3-hpa-tuned
+patches:
+  - target:
+      kind: StatefulSet
+      name: postgres
+    patch: |-
+      # The image's entrypoint passes flags starting with "-" on to postgres.
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value: ["-c", "max_connections=50"]

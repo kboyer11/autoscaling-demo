@@ -9,7 +9,7 @@ Rules for automation scripts. The root [AGENTS.md](../AGENTS.md) applies too; it
 | `check-prereqs.sh` | 0 ✅ | Report every tool + Docker daemon status with platform-specific install hints. Exit 1 if anything is missing/broken. |
 | `lib.sh` | 2 ✅ | Shared helpers: `k`/`hm` wrappers that pin `--context kind-surge`, `log`/`die`, `image_tag` |
 | `cluster-up.sh` | 2 ✅ | Create the kind cluster and install Traefik (idempotent) |
-| `deploy.sh <overlay> <tag>` | 2 ✅ | Postgres Secret from `.env`, remove the autoscaler (HPA or ScaledObject) the overlay doesn't use, apply the overlay with an image tag, wait for rollouts |
+| `deploy.sh <overlay> <tag>` | 2 ✅ | Postgres Secret from `.env`, remove the autoscaler (HPA or ScaledObject) and PgBouncer when the overlay doesn't use them, apply the overlay with an image tag, wait for rollouts |
 | `monitoring-up.sh` | 3 ✅ | metrics-server, kube-prometheus-stack, Grafana admin Secret (password generated into `.env` if missing), dashboard ConfigMap |
 | `keda-up.sh` | 7 ✅ | KEDA via Helm into namespace `keda`; waits for the external metrics API |
 | `grafana.sh` | 3 ✅ | Port-forward Grafana to `127.0.0.1:GRAFANA_PORT` and print the URL and user (never the password) |
@@ -56,7 +56,7 @@ Rules for automation scripts. The root [AGENTS.md](../AGENTS.md) applies too; it
 - Supports a `--keep-one` safeguard that skips a kill when only one API pod is Ready. Document in the script header whether it's on by default and why.
 
 ## run-experiment.sh specifics
-- Records: overlay, profile, image tag, git SHA (and whether the tree was dirty), Docker CPU/RAM, start/end UTC timestamps, whether chaos ran.
+- Records: overlay, profile, image tag, git SHA (and whether the tree was dirty), Docker CPU/RAM, start/end UTC timestamps, whether chaos ran, and Postgres "too many clients" refusals and client connections at the end (Exp 6).
 - Waits for rollout **before** starting k6, and for scale-down (HPA default stabilization ≈ 5 min) **after**, or records that it didn't wait. Timing choices must be visible in the output.
 - Writes everything to `results/<exp>/<UTC-timestamp>/`: `summary.json`, `summary.html`, `prom-metrics.json`, `run-meta.json`, `notes.md` (template the owner fills in), and the chaos log if any.
 - Never overwrites a previous results folder. Never edits numbers after the fact.

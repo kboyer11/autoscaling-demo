@@ -1,0 +1,35 @@
+# Experiment 6, part 2: the same 50-connection Postgres, with PgBouncer in
+# front. The API connects to PgBouncer, which shares at most 20 real Postgres
+# connections among all pods (transaction pooling). PgBouncer is the only change
+# from exp6-db-bottleneck (ADR 0017).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+resources:
+  - ../exp6-db-bottleneck
+  - pgbouncer.yaml
+configMapGenerator:
+  - name: pgbouncer-config
+    files:
+      - pgbouncer.ini
+    options:
+      # deploy.sh finds and removes it by this label when another overlay runs.
+      labels:
+        app.kubernetes.io/name: pgbouncer
+        app.kubernetes.io/component: pgbouncer
+        app.kubernetes.io/part-of: surge
+patches:
+  # Replace DATABASE_URL's value in place. Not a strategic-merge patch: that
+  # moved the entry to the top of the env list, and Kubernetes only expands
+  # $(VAR) from variables defined earlier, so the API logged in as the literal
+  # "$(POSTGRES_USER)". The test op fails the build if the entry ever moves.
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/env/4/name
+        value: DATABASE_URL
+      - op: replace
+        path: /spec/template/spec/containers/0/env/4/value
+        value: postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@pgbouncer:6432/$(POSTGRES_DB)

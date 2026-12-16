@@ -74,6 +74,7 @@ These apply to every agent, every session, and every task, including tasks that 
 ├── docker-compose.yml        # local dev loop: api + postgres + redis (+ tests profile)
 ├── .env.example              # committed placeholders; copied to gitignored .env
 ├── app/                      # FastAPI service + tests + Dockerfile       → app/AGENTS.md
+├── pgbouncer/                # Dockerfile for the PgBouncer image (Experiment 6)
 ├── k8s/cluster/              # kind-config.yaml                           → k8s/AGENTS.md
 ├── k8s/base/                 # api, postgres, redis, ingress, servicemonitor
 ├── k8s/overlays/expN-*/      # one Kustomize overlay per experiment
@@ -108,7 +109,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 | 6 | Exp 3: tuned HPA + faster startup | ✅ done | 40% target + faster probes (default scale-up policy was never the limit, ADR 0012). Spike profile: p95 414→201 ms, ramp pain ~60→30 s, but p99 1.4→3.0 s from a Postgres CPU burst as pods start. Follow-up: skipping the seed removed the burst (ADR 0013); minReplicas 2 gave 0% failed, p99 0.7 s |
 | 7 | Exp 4: KEDA on RPS | ✅ done | 8 req/s per pod. Standard: p95 109 ms with 8 pods (Exp 2: 232 ms, 10). Spike: slower than CPU (p95 2.8 s), because served RPS can't exceed current capacity (ADR 0015) |
 | 8 | Exp 5: chaos | ✅ done | 18 pods deleted under the standard profile, 0 of 16,488 requests failed. p99 207 ms → 1.5 s: replacing pods every 20 s blinded the CPU HPA at 2 pods (ADR 0016). Grafana CPU limit 500m → 1 |
-| 9 | Exp 6: DB bottleneck → PgBouncer | ⬜ | |
+| 9 | Exp 6: DB bottleneck → PgBouncer | ✅ done | max_connections 50: HPA wanted 10 pods, 6 got in, 4 crash-looped, 913 refusals. PgBouncer (transaction mode): 10/10 ready, 0 refusals, p95 112 ms (rerun; run 1 had a host CPU stall, both kept). ADR 0017 |
 | 10 | Publish: results table, README, CI | ⬜ | |
 | 11 | Cloud (optional) | ⛔ requires explicit owner approval | |
 
@@ -166,13 +167,14 @@ Run `make help` for the live list. Current targets:
 | `make keda` | Installs KEDA (idempotent). `make up` and `make exp4` run it |
 | `make exp4` | Experiment 4: exp3 with KEDA scaling on requests/sec instead of the CPU HPA |
 | `make exp5` | Experiment 5: exp3 with a random API pod deleted every 20 s during the load (`scripts/chaos.sh`) |
+| `make exp6-bottleneck` | Experiment 6, part 1: exp3 with Postgres `max_connections=50`, so 10 pods × pool 10 exceed it |
+| `make exp6` | Experiment 6, part 2: the same limit with PgBouncer (transaction pooling) between the API and Postgres |
 | `make status` | Pods, Services, Ingress and HPAs in `surge`, plus `kubectl top pods` |
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
 Host ports are overridable: `HOST_PORT` (cluster, default 8080), `API_PORT` (compose, default 8000) and `GRAFANA_PORT` (default 3000) and `PROM_PORT` (Prometheus port-forward during experiments, default 9090), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks all four, plus cgroup v2, CPU architecture and Linux inotify limits.
 
-Planned (add as phases land): `exp6`.
 
 Local endpoints: API `http://localhost:8000` (compose) or `http://localhost:8080` (through Traefik in kind). Swagger UI at `/docs`.
 

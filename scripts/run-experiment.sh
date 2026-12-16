@@ -179,6 +179,17 @@ fi
 
 # --------------------------------------------------------- after the run ---
 
+# The database side, read right after the load ends (Experiment 6 is about it).
+# Connections are read inside the Postgres pod over its local socket, so no
+# password is involved. Empty when Postgres is too full to accept even this one.
+pg_refused="$(k -n "$NAMESPACE" logs pod/postgres-0 -c postgres --since-time="$START" 2>/dev/null \
+  | grep -c 'too many clients' || true)"
+pg_conns="$(k -n "$NAMESPACE" exec pod/postgres-0 -c postgres -- \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$0"' \
+  "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()" \
+  2>/dev/null | tr -d '[:space:]' || true)"
+log "Postgres: ${pg_refused:-0} connections refused (too many clients) during the run, ${pg_conns:-unknown} open at the end"
+
 scale_down_waited=0
 if [ -n "$(k -n "$NAMESPACE" get hpa -o name 2>/dev/null)" ]; then
   log "Waiting up to ${SCALE_DOWN_TIMEOUT}s for the autoscaler to scale back down"
@@ -204,6 +215,7 @@ GIT_SHA="$git_sha" GIT_DIRTY="$git_dirty" DOCKER_CPUS="$docker_cpus" DOCKER_MEM=
 K6_VERSION="$k6_version" START="$START" END="$END" K6_RC="$K6_RC" PRE_WAIT="$pre_wait" POD_AGE_WAIT="$pod_age_wait" \
 SCALE_DOWN_WAITED="$scale_down_waited" PODS_AFTER="${pods_after:-0}" BASE_URL="$BASE_URL" \
 CHAOS="$CHAOS" CHAOS_KILLS="${chaos_kills:-0}" CHAOS_SKIPS="${chaos_skips:-0}" \
+PG_REFUSED="${pg_refused:-0}" PG_CONNS="${pg_conns:-}" \
 "$PYTHON" - <<'EOF'
 import json
 import os
@@ -231,6 +243,8 @@ meta = {
     "chaos": e["CHAOS"] == "1",
     "chaos_pods_deleted": int(e["CHAOS_KILLS"]),
     "chaos_kills_skipped": int(e["CHAOS_SKIPS"]),
+    "postgres_connections_refused": int(e["PG_REFUSED"]),
+    "postgres_connections_at_end": int(e["PG_CONNS"]) if e["PG_CONNS"].isdigit() else None,
 }
 with open(e["RUN_META"], "w", encoding="utf-8", newline="\n") as f:
     json.dump(meta, f, indent=2, sort_keys=True)

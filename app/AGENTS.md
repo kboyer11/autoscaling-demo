@@ -52,7 +52,7 @@ Adding a variable: add it to `config.py`, `.env.example` (with a safe placeholde
 - **Endpoints are `def`, not `async def`** (ADR 0001). FastAPI runs them in the threadpool, so CPU work and blocking psycopg calls can't freeze the event loop. Don't "modernize" them to async.
 - **One uvicorn worker** (ADR 0001). Never add `--workers N` or gunicorn.
 - **Fixed-size pool** (`min_size == max_size == DB_POOL_SIZE`). Postgres sees exactly `pods × DB_POOL_SIZE` connections, and Exp 6 depends on that arithmetic.
-- **Schema setup runs on startup under `pg_advisory_lock(7340001)`** (ADR 0002). It must stay idempotent (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`) and safe when ten pods start at once.
+- **Schema setup runs on startup in one transaction under `pg_advisory_xact_lock(7340001)`** (ADR 0002, ADR 0017). Not the session-level `pg_advisory_lock`: behind PgBouncer's transaction pooling its unlock can land on a different Postgres connection. It must stay idempotent (`IF NOT EXISTS`, `ON CONFLICT DO NOTHING`) and safe when ten pods start at once.
 - **Metrics use the route template**, read from `scope["route"]` after the app runs. Unmatched paths are `route="unmatched"`. Never label with raw paths or ids.
 - **Middleware is raw ASGI**, not `BaseHTTPMiddleware` (cheaper per request, no streaming issues).
 - **Graceful shutdown:** uvicorn is PID 1 via exec-form `CMD` and gets `--timeout-graceful-shutdown 20`, which must stay below the Kubernetes `terminationGracePeriodSeconds` (default 30) minus the `preStop` sleep. If you change one number, re-check the other two.
@@ -64,7 +64,7 @@ Adding a variable: add it to `config.py`, `.env.example` (with a safe placeholde
 - A literal `%` in a parameterized query must be written `%%` (this has already bitten once: the seed query's modulo).
 - Always borrow connections with `with db.pool.connection() as conn:` so they're returned even on error. Never hold a connection across CPU work or a Redis call.
 - Map expected DB errors to HTTP codes explicitly (e.g. `ForeignKeyViolation` → 404). Let unexpected ones become 500 **without** leaking the message to the client.
-- Exp 6 will put PgBouncer (transaction pooling) in front of Postgres. Don't introduce session-level state (`SET` without `LOCAL`, advisory locks held across requests, `LISTEN`, temp tables) in request paths. With psycopg 3 behind transaction pooling, server-side prepared statements may need `prepare_threshold=None`; decide that in Phase 9 with an ADR.
+- Exp 6 puts PgBouncer (transaction pooling) in front of Postgres. Don't introduce session-level state (`SET` without `LOCAL`, session advisory locks, `LISTEN`, temp tables) anywhere the app talks to the database. psycopg 3's prepared statements are fine: PgBouncer 1.26 tracks them (`max_prepared_statements`), so `prepare_threshold` stays at its default (ADR 0017).
 
 ## Cache rules
 

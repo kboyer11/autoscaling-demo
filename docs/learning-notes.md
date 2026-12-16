@@ -470,3 +470,47 @@ No request failed. The cost showed up as latency, mostly during the ramp.
 1. *Why did killing 18 pods under load fail zero requests?* Each deleted pod was removed from the load balancer first, kept serving for 5 s (preStop) while that took effect, then finished its in-flight requests before exiting. New pods only joined once their readiness check passed. Every request either went to a healthy pod or was finished by the dying one.
 2. *What does preStop actually fix?* A race. When a pod is deleted, removing it from the endpoints and sending it SIGTERM happen in parallel. Without the sleep, the app could stop accepting connections while the ingress still sends it traffic, and those requests would fail. The sleep gives the ingress time to update first.
 3. *Chaos didn't cause errors, so why did latency get worse?* It interfered with autoscaling. Replacement pods are new, and for its first 5 minutes the HPA ignores a pod's CPU while the pod isn't ready. With two pods both being replaced, it had no reading and didn't scale, so two pods carried a growing load. A higher minimum, or scaling on something other than CPU, avoids that.
+
+## Phase 9: Experiment 6, database bottleneck and PgBouncer
+
+**What was built.**
+- `k8s/overlays/exp6-db-bottleneck/`: Experiment 3 with Postgres `max_connections=50`, so 10 pods × a pool of 10 exceed it. `make exp6-bottleneck`.
+- `k8s/overlays/exp6-pgbouncer/`: the same, plus one PgBouncer Deployment and Service in transaction mode, with the API's `DATABASE_URL` pointed at it. `make exp6`.
+- `pgbouncer/Dockerfile`: Alpine 3.25.1 with Alpine's PgBouncer 1.26.1 package, non-root, read-only root filesystem. `make build` builds and loads it next to the API image.
+- `run-experiment.sh` records Postgres "too many clients" refusals during the run and open client connections at the end. `deploy.sh` removes PgBouncer when an overlay doesn't use it.
+- Startup schema setup now takes `pg_advisory_xact_lock` inside one transaction instead of a session lock.
+
+**How it works.**
+- Without PgBouncer, every pod holds 10 open connections to Postgres all the time, even when idle. Pods × 10 must stay under `max_connections`.
+- PgBouncer sits in between and accepts all of those client connections. In transaction mode it holds at most 20 real connections to Postgres and lends one to a client only while a transaction runs, then takes it back. Most of the time a pod's connections are idle, so 20 is plenty.
+- The password file PgBouncer needs is generated at startup from the existing Postgres Secret into a memory-backed volume, so the credential never sits in the image or the ConfigMap.
+
+**Result** (standard profile, same image):
+
+| | Bottleneck (limit 50) | PgBouncer run 1 | PgBouncer run 2 |
+|---|---|---|---|
+| Pods wanted / ready at peak | 10 / 6 | 10 / 10 | 10 / 10 |
+| API restarts | 20.9 | 0 | 0 |
+| Postgres refusals | 913 | 0 | 0 |
+| Failed requests | 0 of 16,244 | 2 of 15,713 | 0 of 16,733 |
+| k6 p95 / p99 | 654 / 1,915 ms | 1,455 / 4,475 ms | 112 / 188 ms |
+
+Without PgBouncer, the HPA asked for 10 pods but only 6 got connections; the other 4 crash-looped. With PgBouncer, all 10 became ready.
+
+**What broke or surprised.**
+- The first PgBouncer deploy logged in as the literal text `$(POSTGRES_USER)`. Kubernetes only expands `$(VAR)` from variables defined earlier in the env list, and the strategic-merge patch moved `DATABASE_URL` to the top. A JSON patch that replaces the value in place, with a `test` op that checks it's the right entry, fixed it.
+- Switching to PgBouncer deadlocked. The bottleneck run left 10 pods, and the old ones still held all 50 Postgres slots, so PgBouncer couldn't open server connections and the new pods never became ready. The rollout timed out. Capping the HPA at 1 pod drained the old pods. Lesson: moving to a pooler needs free connections during the switch.
+- The HPA didn't scale down after the bottleneck run: 10 pods at 4% CPU. Most likely the crash-looping pods, which report no metrics, blocked it, because the HPA assumes missing metrics mean 100% when scaling down.
+- PgBouncer run 1 had a 45 s stall at full load that slowed every route, even Redis-only reads, while PgBouncer used 0.01 cores and Postgres 0.03. CPU pressure on the kind nodes jumped to 0.68 with Kubernetes using about 2 of 22 CPUs, which points to the host. I ran it again and kept both runs; run 2 had no stall.
+
+**Decisions:** [ADR 0017](decisions/0017-pgbouncer-for-the-connection-ceiling.md). [ADR 0002](decisions/0002-schema-setup-on-startup.md) now notes the transaction-level lock.
+
+**Trade-offs.**
+- One PgBouncer replica is a single point of failure. Two would fix it at the cost of 20 more server connections.
+- Transaction mode rules out session features: session advisory locks, plain `SET`, `LISTEN`, and temp tables across transactions.
+- The image is built in-repo because there's no official one, which means tracking Alpine's package updates.
+
+**Interview questions.**
+1. *Why did adding API pods make things worse instead of better?* Every pod opens its own fixed pool of database connections. The API scales out, but Postgres has a fixed connection limit, so past 5 pods new pods couldn't connect at startup and crash-looped. The autoscaler kept asking for capacity the database couldn't accept.
+2. *Why PgBouncer instead of raising `max_connections`?* Raising it moves the ceiling but doesn't remove it, and each Postgres connection is a process with its own memory. A pooler decouples the two numbers: clients can open as many connections as they like, and Postgres sees only about as many as there are transactions running at once.
+3. *What changes in the app when you put a transaction-mode pooler in front of Postgres?* Anything tied to a session breaks, because consecutive statements can run on different server connections. Here the startup lock had to become a transaction-level advisory lock. Prepared statements needed PgBouncer's `max_prepared_statements`, which tracks them so the driver can keep using them.

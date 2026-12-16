@@ -68,8 +68,12 @@ def migrate_and_seed(retries: int = 30, delay: float = 1.0) -> bool:
                 if _already_seeded(conn):
                     log.info("schema and %d items already present; skipping seed", settings.seed_items)
                     return False
-                conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_ID,))
-                try:
+                # One transaction holding a transaction-level lock, released by
+                # COMMIT. A session lock (pg_advisory_lock) breaks behind
+                # PgBouncer's transaction pooling: the lock and the unlock can
+                # run on different Postgres connections (Experiment 6, ADR 0017).
+                with conn.transaction():
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK_ID,))
                     conn.execute(SCHEMA)
                     # generate_series seeds 10k rows in one round trip (~220 ms of
                     # Postgres time, measured, even when every row already exists).
@@ -82,8 +86,6 @@ def migrate_and_seed(retries: int = 30, delay: float = 1.0) -> bool:
                         """,
                         (settings.seed_items,),
                     )
-                finally:
-                    conn.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_ID,))
             log.info("schema ready, %d items seeded", settings.seed_items)
             return True
         except psycopg.OperationalError as exc:

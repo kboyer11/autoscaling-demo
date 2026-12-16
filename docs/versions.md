@@ -9,6 +9,9 @@ Every version is pinned. Nothing uses `:latest`. Checked against Docker Hub and 
 | python | `3.12.16-slim-trixie` | API image (builder + runtime) |
 | postgres | `16.16-alpine` | docker compose (k8s StatefulSet from Phase 2) |
 | redis | `8.12.1-alpine` | docker compose (k8s Deployment from Phase 2) |
+| alpine | `3.25.1` (checked 2026-12-16) | PgBouncer image (`pgbouncer/Dockerfile`), Experiment 6 |
+
+PgBouncer itself is Alpine's package `pgbouncer=1.26.1-r0`, the current upstream release (1.26.1, October 2026). The PgBouncer project publishes no official image, and images from individual Docker Hub accounts are ruled out (AGENTS.md §8.2), so the repo builds its own from the official Alpine image.
 
 ## Python packages (`app/requirements*.txt`)
 
