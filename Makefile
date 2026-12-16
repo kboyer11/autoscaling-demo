@@ -167,6 +167,10 @@ exp3-min2: .env build ## Experiment 3 with minReplicas 2 (cost vs latency; compa
 exp4: .env keda build ## Experiment 4: exp3 scaled by KEDA on requests/sec instead of CPU
 	bash scripts/run-experiment.sh exp4-keda-rps $(PROFILE) $(IMAGE_TAG)
 
+.PHONY: exp5
+exp5: .env build ## Experiment 5: exp3 with a random API pod deleted every 20s during the load
+	CHAOS=1 bash scripts/run-experiment.sh exp5-chaos $(PROFILE) $(IMAGE_TAG)
+
 .PHONY: status
 status: ## Show pods, services, ingress and HPAs in the surge namespace, plus pod CPU/memory
 	kubectl --context kind-$(CLUSTER_NAME) -n surge get pods,svc,ingress,hpa -o wide

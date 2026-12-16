@@ -14,7 +14,7 @@ Rules for automation scripts. The root [AGENTS.md](../AGENTS.md) applies too; it
 | `keda-up.sh` | 7 ✅ | KEDA via Helm into namespace `keda`; waits for the external metrics API |
 | `grafana.sh` | 3 ✅ | Port-forward Grafana to `127.0.0.1:GRAFANA_PORT` and print the URL and user (never the password) |
 | `run-experiment.sh <overlay> <profile> <image-tag>` | 4 ✅ | Apply overlay → wait for rollout → record start → run k6 → record end → wait for scale-down → query Prometheus → write `results/<exp>/<ts>/` |
-| `chaos.sh` | 8 | Delete a random API pod every ~20s for a bounded duration; log each kill |
+| `chaos.sh` | 8 ✅ | Delete a random ready API pod every 20s for a bounded duration; keep-one on by default; log each kill and skip |
 | `query-prometheus.py` | 4 ✅ | For a time window: peak replicas, p95/p99, error rate, peak RPS → `prom-metrics.json` |
 | `make-results-table.py` | 10 | Latest run per experiment → markdown table between `<!-- RESULTS:START -->` / `<!-- RESULTS:END -->` in README |
 

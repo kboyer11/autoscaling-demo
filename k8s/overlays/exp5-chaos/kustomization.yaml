@@ -1,0 +1,13 @@
+# Experiment 5: Experiment 3 with API pods deleted during the load
+# (scripts/chaos.sh, run by `make exp5`). The manifests are the same as
+# Experiment 3 on purpose, so the deletions are the only change.
+#
+# The graceful-shutdown settings this experiment tests are already in the base
+# (k8s/base/api.yaml): preStop sleeps 5 s so Traefik stops routing first, then
+# SIGTERM, then uvicorn finishes in-flight requests for up to 20 s, inside a 30 s
+# grace period. Readiness takes a new pod out of rotation until it answers.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+resources:
+  - ../exp3-hpa-tuned

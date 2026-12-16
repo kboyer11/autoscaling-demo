@@ -1,0 +1,4 @@
+# chaos.sh: every 20s for at most 60s, keep-one=true, context kind-surge
+# 2026-12-16T02:57:38Z skipped: 1 ready API pod(s)
+2026-12-16T02:57:59Z api-6cdb7d7d98-v6h6m
+# total: 1 deleted, 1 skipped

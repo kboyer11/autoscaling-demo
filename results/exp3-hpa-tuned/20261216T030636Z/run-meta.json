@@ -1,0 +1,23 @@
+{
+  "base_url": "http://localhost:8080",
+  "chaos": false,
+  "chaos_kills_skipped": 0,
+  "chaos_pods_deleted": 0,
+  "docker_cpus": 22,
+  "docker_memory_gib": 15.3,
+  "end": "2026-12-16T03:14:40Z",
+  "git_dirty": true,
+  "git_sha": "464c80d",
+  "image_tag": "464c80d-dirty-1797389432",
+  "k6_exit_code": 0,
+  "k6_on_same_host": true,
+  "k6_version": "k6.exe v2.4.0 (commit/dd9395906d, go1.26.11, windows/amd64)",
+  "overlay": "exp3-hpa-tuned",
+  "pod_age_wait_seconds": 0,
+  "pods_after_scale_down_wait": 2,
+  "pre_run_wait_seconds": 0,
+  "profile": "standard",
+  "scale_down_wait_seconds": 420,
+  "start": "2026-12-16T03:06:36Z",
+  "thresholds_passed": true
+}

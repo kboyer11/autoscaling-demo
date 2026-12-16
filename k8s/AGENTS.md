@@ -30,7 +30,7 @@ k8s/
     ├── exp3-hpa-tuned/          # exp2 + 40% target + faster probes
     ├── exp3-min2/               # exp3 + minReplicas 2 (cost vs latency)
     ├── exp4-keda-rps/           # ScaledObject; our HPA must NOT exist
-    ├── exp5-chaos/              # exp3 + graceful-shutdown settings (chaos runs from scripts/)
+    ├── exp5-chaos/              # same as exp3; chaos runs from scripts/ (graceful-shutdown settings are in the base)
     └── exp6-pgbouncer/          # PgBouncer between api and postgres
 ```
 
