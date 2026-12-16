@@ -1,0 +1,21 @@
+{
+  "base_url": "http://localhost:8080",
+  "chaos": false,
+  "docker_cpus": 22,
+  "docker_memory_gib": 15.3,
+  "end": "2026-12-11T21:15:27Z",
+  "git_dirty": true,
+  "git_sha": "0f47f98",
+  "image_tag": "0f47f98-dirty-1797022162",
+  "k6_exit_code": 0,
+  "k6_on_same_host": true,
+  "k6_version": "k6.exe v2.4.0 (commit/dd9395906d, go1.26.11, windows/amd64)",
+  "overlay": "exp4-keda-rps",
+  "pod_age_wait_seconds": 0,
+  "pods_after_scale_down_wait": 1,
+  "pre_run_wait_seconds": 0,
+  "profile": "standard",
+  "scale_down_wait_seconds": 300,
+  "start": "2026-12-11T21:07:23Z",
+  "thresholds_passed": true
+}

@@ -9,8 +9,9 @@ Rules for automation scripts. The root [AGENTS.md](../AGENTS.md) applies too; it
 | `check-prereqs.sh` | 0 ✅ | Report every tool + Docker daemon status with platform-specific install hints. Exit 1 if anything is missing/broken. |
 | `lib.sh` | 2 ✅ | Shared helpers: `k`/`hm` wrappers that pin `--context kind-surge`, `log`/`die`, `image_tag` |
 | `cluster-up.sh` | 2 ✅ | Create the kind cluster and install Traefik (idempotent) |
-| `deploy.sh <overlay> <tag>` | 2 ✅ | Postgres Secret from `.env`, apply an overlay with an image tag, wait for rollouts |
+| `deploy.sh <overlay> <tag>` | 2 ✅ | Postgres Secret from `.env`, remove the autoscaler (HPA or ScaledObject) the overlay doesn't use, apply the overlay with an image tag, wait for rollouts |
 | `monitoring-up.sh` | 3 ✅ | metrics-server, kube-prometheus-stack, Grafana admin Secret (password generated into `.env` if missing), dashboard ConfigMap |
+| `keda-up.sh` | 7 ✅ | KEDA via Helm into namespace `keda`; waits for the external metrics API |
 | `grafana.sh` | 3 ✅ | Port-forward Grafana to `127.0.0.1:GRAFANA_PORT` and print the URL and user (never the password) |
 | `run-experiment.sh <overlay> <profile> <image-tag>` | 4 ✅ | Apply overlay → wait for rollout → record start → run k6 → record end → wait for scale-down → query Prometheus → write `results/<exp>/<ts>/` |
 | `chaos.sh` | 8 | Delete a random API pod every ~20s for a bounded duration; log each kill |

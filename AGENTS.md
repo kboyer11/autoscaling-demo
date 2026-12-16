@@ -106,7 +106,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 | 4 | k6 harness + Exp 1 baseline | ✅ done | Liveness restarted the overloaded pod 5x; fixed with async `/healthz` (ADR 0010). Baseline run 20261209T005755Z: 30.6% failed, p95 12.6 s, 0 restarts |
 | 5 | Exp 2: HPA on CPU | ✅ done | 0% failed, p95 232 ms, 1→10 pods in ~2.5 min, back to 1 in 315 s. Postgres hit max_connections at 10 pods (100 = 10×10) |
 | 6 | Exp 3: tuned HPA + faster startup | ✅ done | 40% target + faster probes (default scale-up policy was never the limit, ADR 0012). Spike profile: p95 414→201 ms, ramp pain ~60→30 s, but p99 1.4→3.0 s from a Postgres CPU burst as pods start. Follow-up: skipping the seed removed the burst (ADR 0013); minReplicas 2 gave 0% failed, p99 0.7 s |
-| 7 | Exp 4: KEDA on RPS | ⬜ | |
+| 7 | Exp 4: KEDA on RPS | ✅ done | 8 req/s per pod. Standard: p95 109 ms with 8 pods (Exp 2: 232 ms, 10). Spike: slower than CPU (p95 2.8 s), because served RPS can't exceed current capacity (ADR 0015) |
 | 8 | Exp 5: chaos | ⬜ | |
 | 9 | Exp 6: DB bottleneck → PgBouncer | ⬜ | |
 | 10 | Publish: results table, README, CI | ⬜ | |
@@ -158,18 +158,20 @@ Run `make help` for the live list. Current targets:
 | `make deploy` | Builds, then deploys `OVERLAY` (default `exp1-baseline`) via `scripts/deploy.sh` |
 | `make monitoring` | Installs metrics-server, kube-prometheus-stack and the dashboard (idempotent). Generates the Grafana password into `.env` on first run |
 | `make grafana` | Port-forwards Grafana to `127.0.0.1:GRAFANA_PORT` (default 3000) and prints the URL and user |
-| `make up` | `cluster-up` + `monitoring` + `deploy` from scratch |
+| `make up` | `cluster-up` + `monitoring` + `keda` + `deploy` from scratch |
 | `make exp1` | Experiment 1: builds, deploys `exp1-baseline`, runs k6 with `PROFILE` (default `standard`, ~8 min), saves `results/exp1-baseline/<UTC time>/` |
 | `make exp2` | Experiment 2: HPA on CPU (1-10 pods, 60%). Same as `exp1` plus a scale-down wait (~15 min) |
 | `make exp3` | Experiment 3: exp2 with a 40% target and faster probes. Compare with `exp2` on `PROFILE=spike` |
 | `make exp3-min2` | Experiment 3 with `minReplicas: 2`, to compare cost and latency on `PROFILE=spike` |
+| `make keda` | Installs KEDA (idempotent). `make up` and `make exp4` run it |
+| `make exp4` | Experiment 4: exp3 with KEDA scaling on requests/sec instead of the CPU HPA |
 | `make status` | Pods, Services, Ingress and HPAs in `surge`, plus `kubectl top pods` |
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
 Host ports are overridable: `HOST_PORT` (cluster, default 8080), `API_PORT` (compose, default 8000) and `GRAFANA_PORT` (default 3000) and `PROM_PORT` (Prometheus port-forward during experiments, default 9090), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks all four, plus cgroup v2, CPU architecture and Linux inotify limits.
 
-Planned (add as phases land): `exp4` … `exp6`.
+Planned (add as phases land): `exp5`, `exp6`.
 
 Local endpoints: API `http://localhost:8000` (compose) or `http://localhost:8080` (through Traefik in kind). Swagger UI at `/docs`.
 
