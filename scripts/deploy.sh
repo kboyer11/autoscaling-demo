@@ -51,18 +51,30 @@ images:
     newTag: "$TAG"
 EOF
 
-log "Applying overlay $OVERLAY with image surge-api:$TAG"
-k apply -k "$BUILD_DIR"
+RENDERED="$(k kustomize "$BUILD_DIR")"
+has_kind() { grep -q "^kind: $1\$" <<<"$RENDERED"; }
+keda_installed() { k get crd scaledobjects.keda.sh >/dev/null 2>&1; }
 
-# `kubectl apply` never deletes. If a previous experiment left an HPA behind and
-# this overlay has none (e.g. exp1 after exp2), remove it so the run isn't
-# silently autoscaled.
-if ! grep -q '^kind: HorizontalPodAutoscaler$' <<<"$(k kustomize "$BUILD_DIR")"; then
-  if k -n "$NAMESPACE" get hpa api >/dev/null 2>&1; then
-    log "Removing HPA api left over from another experiment"
-    k -n "$NAMESPACE" delete hpa api
-  fi
+if has_kind ScaledObject && ! keda_installed; then
+  die "overlay $OVERLAY needs KEDA, which is not installed. Run: make keda"
 fi
+
+# `kubectl apply` never deletes, so remove the autoscaler a previous experiment
+# left behind, before applying: otherwise exp1 after exp2 is silently
+# autoscaled, and two HPAs on one Deployment fight. KEDA's admission webhook
+# also rejects a ScaledObject while our HPA still targets the Deployment.
+if ! has_kind HorizontalPodAutoscaler && k -n "$NAMESPACE" get hpa api >/dev/null 2>&1; then
+  log "Removing HPA api left over from another experiment"
+  k -n "$NAMESPACE" delete hpa api
+fi
+if ! has_kind ScaledObject && keda_installed && k -n "$NAMESPACE" get scaledobject api >/dev/null 2>&1; then
+  # KEDA deletes the HPA it created (keda-hpa-api) along with it.
+  log "Removing ScaledObject api left over from Experiment 4"
+  k -n "$NAMESPACE" delete scaledobject api --wait
+fi
+
+log "Applying overlay $OVERLAY with image surge-api:$TAG"
+k apply -f - <<<"$RENDERED"
 
 log "Waiting for rollouts"
 k -n "$NAMESPACE" rollout status statefulset/postgres --timeout=180s

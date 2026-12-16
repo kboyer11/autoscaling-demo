@@ -1,0 +1,34 @@
+# Scale the API on requests/sec. KEDA creates an HPA (keda-hpa-api) with an
+# external metric: pods wanted = ceil(total requests/sec / threshold), between
+# minReplicaCount and maxReplicaCount. The HPA's default behavior still applies:
+# fast scale-up, 5 minutes of stabilization before scaling down.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: surge
+spec:
+  scaleTargetRef:
+    name: api
+  # Same range as Experiments 2 and 3. Not 0: with no pod running, the API
+  # reports no requests, so nothing would wake it up (ADR 0015).
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  # How often KEDA itself checks the trigger. Only matters for scaling from 0;
+  # above that, the HPA reads the metric every 15 s.
+  pollingInterval: 15
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+        # Requests the API answered per second, all pods. /api routes only, so
+        # probes and Prometheus scrapes don't count. A 30 s window is 6 scrapes
+        # at the API's 5 s interval: smooth enough, and quick to follow a spike.
+        query: sum(rate(http_requests_total{namespace="surge", job="api", route=~"/api/.*"}[30s]))
+        # Requests/sec per pod. One pod saturated at about 16 req/s in
+        # Experiment 1, so 8 is half of capacity: room to absorb a doubling of
+        # traffic while new pods start.
+        threshold: "8"
