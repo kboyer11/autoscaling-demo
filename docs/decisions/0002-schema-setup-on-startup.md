@@ -7,7 +7,7 @@
 
 ## Decision
 Every pod runs an idempotent `migrate_and_seed()` in the FastAPI lifespan:
-- it takes `pg_advisory_lock(7340001)`, so only one pod runs setup at a time;
+- it takes `pg_advisory_lock(7340001)`, so only one pod runs setup at a time (since Phase 9: `pg_advisory_xact_lock` inside one transaction, which also works behind PgBouncer, ADR 0017);
 - `CREATE TABLE IF NOT EXISTS` plus a single `INSERT ... SELECT generate_series ... ON CONFLICT DO NOTHING`;
 - it retries for ~30s while Postgres is still starting.
 
