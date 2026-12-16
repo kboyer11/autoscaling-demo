@@ -1,0 +1,107 @@
+# PgBouncer between the API and Postgres (Experiment 6). Image built from
+# pgbouncer/Dockerfile and loaded into kind by `make build`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgbouncer
+  labels:
+    app.kubernetes.io/name: pgbouncer
+    app.kubernetes.io/component: pgbouncer
+    app.kubernetes.io/part-of: surge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: pgbouncer
+  ports:
+    - name: pgbouncer
+      port: 6432
+      targetPort: pgbouncer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgbouncer
+  labels:
+    app.kubernetes.io/name: pgbouncer
+    app.kubernetes.io/component: pgbouncer
+    app.kubernetes.io/part-of: surge
+spec:
+  # One replica: it's a single point of failure, accepted for a lab (ADR 0017).
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pgbouncer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pgbouncer
+        app.kubernetes.io/component: pgbouncer
+        app.kubernetes.io/part-of: surge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pgbouncer
+          # Tag is replaced at deploy time with the build tag (scripts/deploy.sh).
+          image: surge-pgbouncer:unset
+          imagePullPolicy: IfNotPresent
+          # Write the user list from the Secret into a memory-backed emptyDir,
+          # then run PgBouncer. A '"' in the password is doubled, as the
+          # auth_file format requires. Nothing here is printed.
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              u=$(printf '%s' "$POSTGRES_USER" | sed 's/"/""/g')
+              p=$(printf '%s' "$POSTGRES_PASSWORD" | sed 's/"/""/g')
+              printf '"%s" "%s"\n' "$u" "$p" > /run/pgbouncer/userlist.txt
+              exec pgbouncer /etc/pgbouncer-config/pgbouncer.ini
+          ports:
+            - name: pgbouncer
+              containerPort: 6432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: postgres-credentials, key: POSTGRES_USER }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: postgres-credentials, key: POSTGRES_PASSWORD }
+          resources:
+            # PgBouncer is single-threaded and light: one core is its ceiling
+            # anyway, and 10 pods' traffic uses a small fraction of it.
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi
+          readinessProbe:
+            tcpSocket: { port: pgbouncer }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: pgbouncer }
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pgbouncer-config
+              readOnly: true
+            - name: run
+              mountPath: /run/pgbouncer
+      volumes:
+        - name: config
+          configMap:
+            name: pgbouncer-config
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
