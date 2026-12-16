@@ -85,6 +85,11 @@ grafana:
   # Grafana's own storage needs to survive a restart.
   persistence:
     enabled: false
+  # The chart ships ~25 Kubernetes dashboards we don't use. Grafana 13 saves each
+  # one on every start; under the 500m CPU limit those saves timed out and
+  # retried forever, pinning Grafana at its limit until pages stopped loading.
+  # Only the Surge dashboard (observability/) is provisioned.
+  defaultDashboardsEnabled: false
   grafana.ini:
     analytics:
       reporting_enabled: false
@@ -117,5 +122,7 @@ grafana:
       cpu: 50m
       memory: 128Mi
     limits:
-      cpu: 500m
+      # Was 500m. Grafana 13 sat at that limit nonstop after a restart: pages
+      # took 10-30 s and its own saves timed out, so dashboards never loaded.
+      cpu: "1"
       memory: 384Mi
