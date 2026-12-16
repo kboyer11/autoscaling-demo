@@ -11,6 +11,9 @@
 # scale-down (only if an HPA exists) -> query Prometheus for the k6 window ->
 # write everything to results/<overlay>/<UTC timestamp>/.
 #
+# CHAOS=1 also runs scripts/chaos.sh during the load (Experiment 5): it deletes
+# a random API pod every 20 s and its log is saved with the results.
+#
 # If k6 thresholds fail, the run is still saved, then the script exits 1.
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
@@ -33,6 +36,8 @@ PROM_PORT="${PROM_PORT:-9090}"
 # window), so allow 7 minutes for pods to return to the minimum.
 SCALE_DOWN_TIMEOUT="${SCALE_DOWN_TIMEOUT:-420}"
 BASE_URL="http://localhost:${HOST_PORT:-8080}"
+CHAOS="${CHAOS:-0}"
+[ "$CHAOS" = 0 ] || [ "$CHAOS" = 1 ] || die "CHAOS must be 0 or 1 (got '$CHAOS')"
 
 require_cluster
 require_tool k6
@@ -106,7 +111,12 @@ fi
 kubectl --context "$KUBE_CONTEXT" -n monitoring port-forward service/kube-prometheus-stack-prometheus \
   "$PROM_PORT:9090" >/dev/null 2>&1 &
 PF_PID=$!
-trap 'kill "$PF_PID" 2>/dev/null || true' EXIT
+CHAOS_PID=""
+cleanup() {
+  if [ -n "$CHAOS_PID" ]; then kill "$CHAOS_PID" 2>/dev/null || true; fi
+  kill "$PF_PID" 2>/dev/null || true
+}
+trap cleanup EXIT
 
 PROM_URL="http://127.0.0.1:$PROM_PORT"
 for _ in $(seq 1 30); do
@@ -125,6 +135,17 @@ RUN_DIR="$ROOT/$RUN_REL"
 mkdir -p "$RUN_DIR"
 
 # --------------------------------------------------------------------- k6 ---
+
+if [ "$CHAOS" = 1 ]; then
+  # Bounded by the profile's length; stopped as soon as k6 finishes anyway.
+  load_seconds="$("$PYTHON" -c 'import json, sys
+units = {"s": 1, "m": 60, "h": 3600}
+stages = json.load(open(sys.argv[1]))["stages"]
+print(sum(int(s["duration"][:-1]) * units[s["duration"][-1]] for s in stages))' "$ROOT/loadtest/profiles/$PROFILE.json")"
+  log "Chaos on: deleting a random API pod every 20s for up to ${load_seconds}s (log: $RUN_REL/chaos-log.txt)"
+  bash "$ROOT/scripts/chaos.sh" --duration "$load_seconds" --log "$RUN_DIR/chaos-log.txt" &
+  CHAOS_PID=$!
+fi
 
 log "Running k6: profile $PROFILE against $BASE_URL (results in $RUN_REL)"
 START="$(utc_now)"
@@ -145,6 +166,17 @@ K6_RC=$?
 set -e
 END="$(utc_now)"
 
+chaos_kills=0
+chaos_skips=0
+if [ -n "$CHAOS_PID" ]; then
+  kill -TERM "$CHAOS_PID" 2>/dev/null || true
+  wait "$CHAOS_PID" 2>/dev/null || true
+  CHAOS_PID=""
+  # Kill lines are "timestamp pod"; skips and totals are comments.
+  chaos_kills="$(grep -cv '^#' "$RUN_DIR/chaos-log.txt" || true)"
+  chaos_skips="$(grep -c '^# .* skipped:' "$RUN_DIR/chaos-log.txt" || true)"
+fi
+
 # --------------------------------------------------------- after the run ---
 
 scale_down_waited=0
@@ -156,7 +188,7 @@ pods_after="$(k -n "$NAMESPACE" get deploy/api -o jsonpath='{.status.replicas}')
 
 log "Querying Prometheus for $START .. $END"
 "$PYTHON" "$ROOT/scripts/query-prometheus.py" --url "$PROM_URL" \
-  --start "$START" --end "$END" --out "$RUN_DIR/prom-metrics.json" \
+  --start "$START" --end "$END" --testid "$OVERLAY/$RUN_ID" --out "$RUN_DIR/prom-metrics.json" \
   || log "Some Prometheus queries failed; see prom-metrics.json"
 
 # Conditions that affect the numbers (AGENTS.md: results integrity).
@@ -171,6 +203,7 @@ RUN_META="$RUN_DIR/run-meta.json" OVERLAY="$OVERLAY" PROFILE="$PROFILE" TAG="$TA
 GIT_SHA="$git_sha" GIT_DIRTY="$git_dirty" DOCKER_CPUS="$docker_cpus" DOCKER_MEM="$docker_mem" \
 K6_VERSION="$k6_version" START="$START" END="$END" K6_RC="$K6_RC" PRE_WAIT="$pre_wait" POD_AGE_WAIT="$pod_age_wait" \
 SCALE_DOWN_WAITED="$scale_down_waited" PODS_AFTER="${pods_after:-0}" BASE_URL="$BASE_URL" \
+CHAOS="$CHAOS" CHAOS_KILLS="${chaos_kills:-0}" CHAOS_SKIPS="${chaos_skips:-0}" \
 "$PYTHON" - <<'EOF'
 import json
 import os
@@ -195,7 +228,9 @@ meta = {
     "pod_age_wait_seconds": int(e["POD_AGE_WAIT"]),
     "scale_down_wait_seconds": int(e["SCALE_DOWN_WAITED"]),
     "pods_after_scale_down_wait": int(e["PODS_AFTER"]),
-    "chaos": False,
+    "chaos": e["CHAOS"] == "1",
+    "chaos_pods_deleted": int(e["CHAOS_KILLS"]),
+    "chaos_kills_skipped": int(e["CHAOS_SKIPS"]),
 }
 with open(e["RUN_META"], "w", encoding="utf-8", newline="\n") as f:
     json.dump(meta, f, indent=2, sort_keys=True)
@@ -207,6 +242,7 @@ cat > "$RUN_DIR/notes.md" <<EOF
 
 Profile: $PROFILE. Image: surge-api:$TAG. Window: $START to $END (UTC).
 k6 ran on the same machine as the cluster, so they shared CPU.
+$( [ "$CHAOS" = 1 ] && echo "Chaos: $chaos_kills API pods deleted, $chaos_skips kills skipped (see chaos-log.txt)." )
 
 ## What happened
 
