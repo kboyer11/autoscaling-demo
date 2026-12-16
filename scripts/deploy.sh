@@ -49,6 +49,8 @@ resources:
 images:
   - name: surge-api
     newTag: "$TAG"
+  - name: surge-pgbouncer
+    newTag: "$TAG"
 EOF
 
 RENDERED="$(k kustomize "$BUILD_DIR")"
@@ -73,12 +75,22 @@ if ! has_kind ScaledObject && keda_installed && k -n "$NAMESPACE" get scaledobje
   k -n "$NAMESPACE" delete scaledobject api --wait
 fi
 
+# Same for PgBouncer (Experiment 6): a leftover one would keep running unused.
+if ! grep -q '^  name: pgbouncer$' <<<"$RENDERED" && k -n "$NAMESPACE" get deployment pgbouncer >/dev/null 2>&1; then
+  log "Removing PgBouncer left over from Experiment 6"
+  k -n "$NAMESPACE" delete deployment,service pgbouncer
+  k -n "$NAMESPACE" delete configmap -l app.kubernetes.io/name=pgbouncer --ignore-not-found
+fi
+
 log "Applying overlay $OVERLAY with image surge-api:$TAG"
 k apply -f - <<<"$RENDERED"
 
 log "Waiting for rollouts"
 k -n "$NAMESPACE" rollout status statefulset/postgres --timeout=180s
 k -n "$NAMESPACE" rollout status deployment/redis --timeout=120s
+if k -n "$NAMESPACE" get deployment pgbouncer >/dev/null 2>&1; then
+  k -n "$NAMESPACE" rollout status deployment/pgbouncer --timeout=120s
+fi
 k -n "$NAMESPACE" rollout status deployment/api --timeout=180s
 
 k -n "$NAMESPACE" get pods,svc,ingress
