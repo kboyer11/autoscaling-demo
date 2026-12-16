@@ -388,3 +388,44 @@ So the tail got worse (p99 1.4 s → 3.0 s). With one run each, p99 and max are 
 1. *How did you confirm the database was the cause of the p99 burst?* I removed the suspected cause, the seed query every new pod ran, and reran the same experiment. Postgres's CPU during scale-up dropped from 0.12 to 0.07 cores, throttling from 21% to 3%, and p99 after scale-up from 1.9 s to under 1 s. One run each, so it supports the explanation rather than proving it.
 2. *Why did the HPA sit at one pod while that pod was at 200% CPU?* For 5 minutes after a pod starts, the HPA ignores its CPU whenever it isn't ready, so startup spikes don't cause scaling. The overloaded pod kept failing readiness, so the HPA had no data at all. A minimum of 2 pods, or starting from settled pods, avoids it.
 3. *Is minReplicas 2 worth it?* For a spiky service, yes: it was the difference between dropping requests and not, for about 5% more pod-time under load. The real cost is the idle baseline, which doubles. For a service with gentle ramps, one pod is enough, as Experiment 2's standard run showed.
+
+---
+
+## Phase 7: Experiment 4, KEDA on requests/sec
+
+**What was built.**
+- KEDA, installed with Helm into namespace `keda` (`make keda`, also part of `make up`).
+- `k8s/overlays/exp4-keda-rps/`: Experiment 3 with our CPU HPA deleted and a KEDA ScaledObject that scales on requests/sec read from Prometheus, 8 per pod, 1 to 10 pods.
+- `make exp4`. `deploy.sh` now removes whichever autoscaler (HPA or ScaledObject) the chosen overlay doesn't use, before applying.
+
+**How it works.**
+- KEDA is an operator. For each ScaledObject it creates an ordinary HPA (`keda-hpa-api`) and serves that HPA an external metric: here, the result of a Prometheus query.
+- The HPA treats the metric as an average per pod: pods wanted = total requests/sec ÷ 8, rounded up. Scale-up and scale-down behavior are the usual HPA defaults.
+- Two HPAs on one Deployment fight, so the overlay deletes ours. KEDA's admission webhook backs that up: it refuses a ScaledObject while another HPA targets the Deployment (tested).
+
+**Result** (one run each):
+
+| | Exp 3, CPU (spike) | Exp 4, RPS (spike) | Exp 2, CPU (standard) | Exp 4, RPS (standard) |
+|---|---|---|---|---|
+| Failed | 0.28% | 0.55% | 0.00% | 0.00% |
+| k6 p95 / p99 | 576 ms / 5.8 s | 2,789 ms / 8.4 s | 232 ms / 1.65 s | 109 ms / 228 ms |
+| Peak pods | 10 | 8 | 10 | 8 |
+
+- On the gradual standard ramp, pods followed traffic one step at a time and the run used 8 pods instead of 10 with the best latency so far.
+- On the spike it was slower than CPU and failed the p95 threshold.
+
+**What broke or surprised: the signal is capped by capacity.** The query counts requests the API *answered*. A saturated pod answers about 17 req/s no matter how many are waiting, so with 300 VUs arriving the HPA saw 17 and asked for 3 pods. Three pods answered 29, so it asked for 4, then 6, then 8. Each step had to arrive before the next could be seen. When a pod dropped out of rotation, the measured rate fell, so the signal pointed down at the worst moment. CPU doesn't have this problem: one overloaded pod at 250% of its request already asks for 7 pods.
+
+Also: KEDA 2.21.1 isn't tested on Kubernetes 1.37 and says so in its log. It worked. On first install the operator restarts once by design, after writing its webhook certificates.
+
+**Decisions:** [ADR 0015](decisions/0015-keda-on-requests-per-second.md).
+
+**Trade-offs.**
+- Fewer pods for the same steady latency (8 vs 10), in exchange for a slower reaction to sudden spikes.
+- Scaling now depends on Prometheus. With no `fallback` set, a Prometheus outage freezes the pod count.
+- No scale to zero: the API is its own metric source, so with no pods there's nothing to count.
+
+**Interview questions.**
+1. *Why scale on requests/sec instead of CPU?* It's the thing that actually changes when users arrive, and when each request costs about the same, it maps straight to "how many pods do I need". Here it gave the same steady latency with 2 fewer pods.
+2. *Then why was it worse on the spike?* Because it measured requests served, not requests arriving. Served traffic can't exceed what the current pods can handle, so under overload the signal reports capacity, not demand, and scaling climbs a staircase. A metric that keeps rising under saturation, like requests in flight per pod or arrivals at the ingress, avoids that.
+3. *Could you scale this API to zero with KEDA?* Not with this trigger. The metric comes from the API pods, so at zero pods there's no traffic to see and nothing wakes it up. You'd need a signal from in front of the service (the ingress, or KEDA's HTTP add-on, which holds requests during a cold start), and you'd accept the first requests waiting 6-8 s for a pod to start.

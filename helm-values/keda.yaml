@@ -1,0 +1,39 @@
+# KEDA (chart kedacore/keda, version pinned in the Makefile and docs/versions.md).
+# Used by Experiment 4: scales the API on requests/sec read from Prometheus.
+# Only overrides are listed here; everything else is the chart default.
+#
+# The chart's pods already run as non-root with all capabilities dropped, a
+# read-only root filesystem and the RuntimeDefault seccomp profile.
+
+# The chart defaults allow 1 CPU and 1000Mi per pod, three pods. The whole stack
+# must fit in 4 CPUs / 8 GB, so cap them near what they use. Measured on kind
+# right after install: 1-25m CPU and 9-30Mi per pod (`kubectl top pods -n keda`).
+#
+# On the first install the operator restarts once, by design: it writes its
+# webhook certificates and exits so it comes back up with them.
+resources:
+  operator:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  # Serves the request rate to the HPA that KEDA creates, so it's on the
+  # scaling path: same room as the operator.
+  metricServer:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  # Kept on purpose: the admission webhook rejects a ScaledObject whose
+  # Deployment already has another HPA, the classic KEDA mistake.
+  webhooks:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi

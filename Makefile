@@ -27,6 +27,7 @@ ACTIONLINT_IMAGE := rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47e
 TRAEFIK_CHART_VERSION        := 43.1.0
 METRICS_SERVER_CHART_VERSION := 3.14.0
 KPS_CHART_VERSION            := 94.5.0
+KEDA_CHART_VERSION           := 2.21.1
 
 CLUSTER_NAME := surge
 OVERLAY      ?= exp1-baseline
@@ -126,6 +127,10 @@ monitoring: .env ## Install metrics-server, Prometheus, Grafana and the dashboar
 	METRICS_SERVER_CHART_VERSION=$(METRICS_SERVER_CHART_VERSION) KPS_CHART_VERSION=$(KPS_CHART_VERSION) \
 	  bash scripts/monitoring-up.sh
 
+.PHONY: keda
+keda: ## Install KEDA, which Experiment 4 scales with (idempotent)
+	KEDA_CHART_VERSION=$(KEDA_CHART_VERSION) bash scripts/keda-up.sh
+
 .PHONY: grafana
 grafana: ## Open Grafana on localhost:GRAFANA_PORT (default 3000) until Ctrl-C
 	bash scripts/grafana.sh
@@ -140,7 +145,7 @@ deploy: .env build ## Build, load and deploy OVERLAY (default exp1-baseline)
 	bash scripts/deploy.sh $(OVERLAY) $(IMAGE_TAG)
 
 .PHONY: up
-up: cluster-up monitoring deploy ## Create the cluster, install monitoring and deploy
+up: cluster-up monitoring keda deploy ## Create the cluster, install monitoring and KEDA, and deploy
 
 .PHONY: exp1
 exp1: .env build ## Experiment 1: one fixed pod under the PROFILE load (default standard, ~8 min)
@@ -158,7 +163,12 @@ exp3: .env build ## Experiment 3: exp2 with a 40% target and faster probes (comp
 exp3-min2: .env build ## Experiment 3 with minReplicas 2 (cost vs latency; compare on PROFILE=spike)
 	bash scripts/run-experiment.sh exp3-min2 $(PROFILE) $(IMAGE_TAG)
 
+.PHONY: exp4
+exp4: .env keda build ## Experiment 4: exp3 scaled by KEDA on requests/sec instead of CPU
+	bash scripts/run-experiment.sh exp4-keda-rps $(PROFILE) $(IMAGE_TAG)
+
 .PHONY: status
 status: ## Show pods, services, ingress and HPAs in the surge namespace, plus pod CPU/memory
 	kubectl --context kind-$(CLUSTER_NAME) -n surge get pods,svc,ingress,hpa -o wide
+	@kubectl --context kind-$(CLUSTER_NAME) -n surge get scaledobjects 2>/dev/null || true
 	@kubectl --context kind-$(CLUSTER_NAME) -n surge top pods 2>/dev/null || echo "(pod CPU/memory: run make monitoring for metrics-server)"

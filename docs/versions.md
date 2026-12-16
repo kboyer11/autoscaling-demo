@@ -64,4 +64,10 @@ Kubernetes 1.35+ requires **cgroup v2** on the host. On Windows that means a cur
 
 Both charts come from their official repositories (kubernetes-sigs, prometheus-community). The image versions inside them are pinned by the chart version.
 
-Added later: KEDA.
+## Autoscaling (checked 2026-12-11)
+
+| Component | Version | Where pinned | Why |
+|-----------|---------|--------------|-----|
+| KEDA Helm chart | 2.21.1 (KEDA v2.21.1) | `KEDA_CHART_VERSION` in the Makefile | Experiment 4: scale on requests/sec from Prometheus |
+
+From the official kedacore repository; latest release when checked. KEDA 2.21 is tested on Kubernetes 1.34-1.36, and the operator logs "hasn't been tested on Kubernetes v1.37.0" on this cluster. There is no newer release yet. The Experiment 4 runs are what show it works here.

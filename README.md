@@ -86,6 +86,7 @@ make exp1
 make exp2
 make exp3 PROFILE=spike
 make exp3-min2 PROFILE=spike
+make exp4 PROFILE=spike
 make cluster-down
 ```
 

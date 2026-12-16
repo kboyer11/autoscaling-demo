@@ -1,0 +1,19 @@
+# Experiment 4: Experiment 3 with the scaling signal changed from CPU to
+# requests/sec. The CPU HPA is removed and KEDA scales on the request rate read
+# from Prometheus. Same 1-10 pods, same fast probes, same default scale-up and
+# scale-down behavior, so the signal is the only change (ADR 0015).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: surge
+resources:
+  - ../exp3-hpa-tuned
+  - scaledobject.yaml
+patches:
+  # KEDA creates and owns its own HPA (keda-hpa-api). Two HPAs on one
+  # Deployment fight each other, so ours must not exist.
+  - patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: api
