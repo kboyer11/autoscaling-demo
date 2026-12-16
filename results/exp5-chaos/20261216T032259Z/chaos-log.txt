@@ -1,0 +1,23 @@
+# chaos.sh: every 20s for at most 480s, keep-one=true, context kind-surge
+# 2026-12-16T03:23:21Z skipped: 1 ready API pod(s)
+# 2026-12-16T03:23:41Z skipped: 1 ready API pod(s)
+# 2026-12-16T03:24:02Z skipped: 1 ready API pod(s)
+2026-12-16T03:24:22Z api-6cdb7d7d98-p7vgg
+2026-12-16T03:24:43Z api-6cdb7d7d98-fzljt
+2026-12-16T03:25:04Z api-6cdb7d7d98-qljpn
+2026-12-16T03:25:25Z api-6cdb7d7d98-88hfg
+2026-12-16T03:25:46Z api-6cdb7d7d98-25cff
+2026-12-16T03:26:07Z api-6cdb7d7d98-dx4ls
+2026-12-16T03:26:29Z api-6cdb7d7d98-pdr65
+2026-12-16T03:26:50Z api-6cdb7d7d98-66gbt
+2026-12-16T03:27:19Z api-6cdb7d7d98-kmc8c
+2026-12-16T03:27:40Z api-6cdb7d7d98-9g622
+2026-12-16T03:28:01Z api-6cdb7d7d98-vxqwd
+2026-12-16T03:28:22Z api-6cdb7d7d98-l67gz
+2026-12-16T03:28:44Z api-6cdb7d7d98-rnj8d
+2026-12-16T03:29:06Z api-6cdb7d7d98-q4gmp
+2026-12-16T03:29:31Z api-6cdb7d7d98-r2vvc
+2026-12-16T03:29:54Z api-6cdb7d7d98-pdt9n
+2026-12-16T03:30:19Z api-6cdb7d7d98-2h4fm
+2026-12-16T03:30:46Z api-6cdb7d7d98-gpwf2
+# total: 18 deleted, 3 skipped

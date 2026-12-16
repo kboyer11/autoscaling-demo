@@ -429,3 +429,44 @@ Also: KEDA 2.21.1 isn't tested on Kubernetes 1.37 and says so in its log. It wor
 1. *Why scale on requests/sec instead of CPU?* It's the thing that actually changes when users arrive, and when each request costs about the same, it maps straight to "how many pods do I need". Here it gave the same steady latency with 2 fewer pods.
 2. *Then why was it worse on the spike?* Because it measured requests served, not requests arriving. Served traffic can't exceed what the current pods can handle, so under overload the signal reports capacity, not demand, and scaling climbs a staircase. A metric that keeps rising under saturation, like requests in flight per pod or arrivals at the ingress, avoids that.
 3. *Could you scale this API to zero with KEDA?* Not with this trigger. The metric comes from the API pods, so at zero pods there's no traffic to see and nothing wakes it up. You'd need a signal from in front of the service (the ingress, or KEDA's HTTP add-on, which holds requests during a cold start), and you'd accept the first requests waiting 6-8 s for a pod to start.
+
+---
+
+## Phase 8: Experiment 5, chaos
+
+**What was built.**
+- `scripts/chaos.sh`: deletes a random ready API pod every 20 s, gracefully, for a bounded time. It skips a kill when only one pod is ready (`--keep-one`, on by default) and logs every kill and skip. It only ever touches namespace `surge` on `kind-surge`.
+- `CHAOS=1` in `run-experiment.sh` runs chaos alongside k6, saves `chaos-log.txt`, and records the counts in `run-meta.json`.
+- `query-prometheus.py` now also records k6's failed requests, split by HTTP status and error code.
+- `k8s/overlays/exp5-chaos/`, identical to Experiment 3, and `make exp5`.
+
+**How it works.**
+- Deleting a pod starts a sequence. The pod is removed from the Service's endpoints, so Traefik stops sending it new requests. Meanwhile preStop sleeps 5 s, to cover the moment before Traefik notices. Then the app gets SIGTERM, and uvicorn finishes the requests it already has (up to 20 s) before exiting. The Deployment starts a replacement right away.
+- Failures are counted at k6, the client. A request that dies with its pod never reaches the API's own metrics, so only the client sees it.
+
+**Result** (standard profile, same image, control run just before):
+
+| | Control | Chaos |
+|---|---|---|
+| Pods deleted | 0 | 18 |
+| Failed requests | 0 of 16,616 | 0 of 16,488 |
+| k6 p95 / p99 / max | 160 ms / 207 ms / 0.9 s | 248 ms / 1,493 ms / 4.8 s |
+| 10 pods ready at | t=150 | t=210 |
+
+No request failed. The cost showed up as latency, mostly during the ramp.
+
+**What broke or surprised.**
+- Chaos blinded the autoscaler. With 2 pods and one deleted every 20 s, both pods were soon replacements under 5 minutes old. The HPA ignores CPU from young pods that aren't ready, so it logged "did not receive metrics for targeted pods" and stayed at 2 pods for about 45 s while traffic grew. Those two pods hit 2.1 s p95. It's the same 5-minute rule as in the Experiment 3 follow-up.
+- Deleting the only pod is an outage. In a manual test with keep-one off, 18 of 78 requests got 503 for about 9 s. The terminating pod leaves Traefik's endpoints at once, so preStop can't help when there is no other pod. That's why keep-one is the default.
+- Grafana stopped loading after Docker Desktop restarted. It sat at its 500m CPU limit, its internal saves timed out and retried forever, and pages took 10-30 s. Raising the limit to 1 CPU let it finish starting; afterwards it idles at 20-40m. The chart's ~25 unused default dashboards were also turned off, to cut its startup work.
+
+**Decisions:** [ADR 0016](decisions/0016-chaos-experiment-design.md).
+
+**Trade-offs.**
+- Graceful deletes test the common case (drains, rollouts, scale-down), not crashes. A force-kill would show requests in flight being dropped, which is a different experiment.
+- Keep-one makes the experiment about losing a replica, not losing the service.
+
+**Interview questions.**
+1. *Why did killing 18 pods under load fail zero requests?* Each deleted pod was removed from the load balancer first, kept serving for 5 s (preStop) while that took effect, then finished its in-flight requests before exiting. New pods only joined once their readiness check passed. Every request either went to a healthy pod or was finished by the dying one.
+2. *What does preStop actually fix?* A race. When a pod is deleted, removing it from the endpoints and sending it SIGTERM happen in parallel. Without the sleep, the app could stop accepting connections while the ingress still sends it traffic, and those requests would fail. The sleep gives the ingress time to update first.
+3. *Chaos didn't cause errors, so why did latency get worse?* It interfered with autoscaling. Replacement pods are new, and for its first 5 minutes the HPA ignores a pod's CPU while the pod isn't ready. With two pods both being replaced, it had no reading and didn't scale, so two pods carried a growing load. A higher minimum, or scaling on something other than CPU, avoids that.

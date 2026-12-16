@@ -107,7 +107,7 @@ Update this table at the end of every phase (status + one-line note). It tells t
 | 5 | Exp 2: HPA on CPU | ✅ done | 0% failed, p95 232 ms, 1→10 pods in ~2.5 min, back to 1 in 315 s. Postgres hit max_connections at 10 pods (100 = 10×10) |
 | 6 | Exp 3: tuned HPA + faster startup | ✅ done | 40% target + faster probes (default scale-up policy was never the limit, ADR 0012). Spike profile: p95 414→201 ms, ramp pain ~60→30 s, but p99 1.4→3.0 s from a Postgres CPU burst as pods start. Follow-up: skipping the seed removed the burst (ADR 0013); minReplicas 2 gave 0% failed, p99 0.7 s |
 | 7 | Exp 4: KEDA on RPS | ✅ done | 8 req/s per pod. Standard: p95 109 ms with 8 pods (Exp 2: 232 ms, 10). Spike: slower than CPU (p95 2.8 s), because served RPS can't exceed current capacity (ADR 0015) |
-| 8 | Exp 5: chaos | ⬜ | |
+| 8 | Exp 5: chaos | ✅ done | 18 pods deleted under the standard profile, 0 of 16,488 requests failed. p99 207 ms → 1.5 s: replacing pods every 20 s blinded the CPU HPA at 2 pods (ADR 0016). Grafana CPU limit 500m → 1 |
 | 9 | Exp 6: DB bottleneck → PgBouncer | ⬜ | |
 | 10 | Publish: results table, README, CI | ⬜ | |
 | 11 | Cloud (optional) | ⛔ requires explicit owner approval | |
@@ -165,13 +165,14 @@ Run `make help` for the live list. Current targets:
 | `make exp3-min2` | Experiment 3 with `minReplicas: 2`, to compare cost and latency on `PROFILE=spike` |
 | `make keda` | Installs KEDA (idempotent). `make up` and `make exp4` run it |
 | `make exp4` | Experiment 4: exp3 with KEDA scaling on requests/sec instead of the CPU HPA |
+| `make exp5` | Experiment 5: exp3 with a random API pod deleted every 20 s during the load (`scripts/chaos.sh`) |
 | `make status` | Pods, Services, Ingress and HPAs in `surge`, plus `kubectl top pods` |
 
 CI (`.github/workflows/ci.yml`) runs `make lint`, `make test` and `make scan` on every PR. Run all three before calling a change done.
 
 Host ports are overridable: `HOST_PORT` (cluster, default 8080), `API_PORT` (compose, default 8000) and `GRAFANA_PORT` (default 3000) and `PROM_PORT` (Prometheus port-forward during experiments, default 9090), e.g. `make up HOST_PORT=9080`. `scripts/check-prereqs.sh` checks all four, plus cgroup v2, CPU architecture and Linux inotify limits.
 
-Planned (add as phases land): `exp5`, `exp6`.
+Planned (add as phases land): `exp6`.
 
 Local endpoints: API `http://localhost:8000` (compose) or `http://localhost:8080` (through Traefik in kind). Swagger UI at `/docs`.
 
